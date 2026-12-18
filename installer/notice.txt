@@ -1,0 +1,14 @@
+﻿DontBuyMic 0.2.1  |  Windows x64
+
+PC 마이크 모드에서는 VB-Audio의 VB-CABLE을 사용합니다.
+기존 드라이버는 유지합니다. 처음 설치할 때 관리자 승인이 필요하며 설치 후 PC를 다시 시작하세요.
+DontBuyMic을 제거해도 VB-CABLE과 사용자 설정은 삭제하지 않습니다.
+
+VB-CABLE is donationware. All contributions are welcome.
+공식 출처 및 후원  https://www.vb-cable.com/
+제품 안내  https://vb-audio.com/Cable/
+라이선스  https://vb-audio.com/Services/licensing.htm
+
+스피커 모드로만 사용할 경우 드라이버 선택을 해제할 수 있습니다.
+고급 ADB 연결은 Android Platform Tools를 사용합니다. 구성 요소 고지는 ADB-NOTICE.txt에 있습니다.
+연결 정보 및 음성은 암호화되지 않으므로 신뢰할 수 있는 네트워크에서만 사용하세요.
