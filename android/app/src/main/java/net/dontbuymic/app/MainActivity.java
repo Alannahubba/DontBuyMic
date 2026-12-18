@@ -116,6 +116,10 @@ public class MainActivity extends Activity {
         title.setPadding(0, (int)(4 * density), 0, 0);
         layout.addView(title);
 
+        Button setup = button(layout, "Windows용 PC 프로그램 받기", v -> showPcDownload());
+        ghostButton(setup);
+        setup.setAllCaps(false);
+
         // --- Introduction: visible only while disconnected ---
         introSection = new LinearLayout(this);
         introSection.setOrientation(LinearLayout.VERTICAL);
@@ -254,6 +258,34 @@ public class MainActivity extends Activity {
                 .putBoolean("notificationAsked", legacy.getBoolean("notificationAsked", false))
                 .apply();
         }
+    }
+
+    private static final String PC_RELEASES =
+            "https://github.com/Alannahubba/DontBuyMic/releases/latest";
+
+    private void showPcDownload() {
+        new AlertDialog.Builder(this)
+                .setTitle("Windows PC에 설치하기")
+                .setMessage("PC에서 아래 주소를 열고 DontBuyMic_Setup.exe를 받으세요.\n\n"
+                        + PC_RELEASES + "\n\n"
+                        + "설치 후 PC에서 수신을 시작하세요. 두 기기가 같은 Wi-Fi에 연결돼 있는지 확인하세요.\n\n"
+                        + "연결 코드와 음성은 암호화되지 않습니다. 신뢰할 수 있는 네트워크에서만 사용하세요.")
+                .setPositiveButton("주소 복사", (dialog, which) -> {
+                    android.content.ClipboardManager clipboard =
+                            getSystemService(android.content.ClipboardManager.class);
+                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("DontBuyMic", PC_RELEASES));
+                    if (Build.VERSION.SDK_INT < 33)
+                        Toast.makeText(this, "주소를 복사했습니다.", Toast.LENGTH_SHORT).show();
+                })
+                .setNeutralButton("GitHub 열기", (dialog, which) -> {
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(PC_RELEASES)));
+                    } catch (android.content.ActivityNotFoundException e) {
+                        Toast.makeText(this, "브라우저가 없습니다. 주소 복사를 이용하세요.", Toast.LENGTH_LONG).show();
+                    }
+                })
+                .setNegativeButton("닫기", null)
+                .show();
     }
 
     private void toggleAdvanced() {

@@ -4,6 +4,10 @@ Android 휴대폰을 Windows PC의 마이크로 사용합니다. Wi-Fi 또는 US
 
 ## 설치
 
+[Windows PC 설치파일 받기](https://github.com/Alannahubba/DontBuyMic/releases/latest/download/DontBuyMic_Setup.exe) · [Android APK 받기](https://github.com/Alannahubba/DontBuyMic/releases/latest/download/DontBuyMic.apk)
+
+휴대폰 앱 상단의 **Windows용 PC 프로그램 받기**에서 최신 릴리스 주소를 복사하거나 브라우저로 열 수 있습니다.
+
 [릴리스 목록](https://github.com/Alannahubba/DontBuyMic/releases)에서 Windows용 `DontBuyMic_Setup.exe`와 Android용 `DontBuyMic.apk`를 각각 받습니다.
 
 1. Windows 10/11 x64에서 설치 프로그램을 실행합니다. 기존 버전이 실행 중이면 트레이 메뉴에서 종료하세요.
@@ -31,3 +35,10 @@ Windows 앱은 사용자별로 설치됩니다. 창 위치와 장치 설정은 %
 
 VB-CABLE은 [VB-Audio](https://www.vb-cable.com/)의 도네이션웨어입니다. [후원 및 라이선스](https://vb-audio.com/Services/licensing.htm)를 확인해 주세요. ADB 관련 고지문은 설치 폴더의 ADB-NOTICE.txt에 있습니다.
 
+## 라이선스 및 개인정보
+
+DontBuyMic의 자체 Android 앱, Windows 프로그램, 테스트와 설치 스크립트는 [GNU GPL 버전 3만](LICENSE) 적용합니다 (SPDX-License-Identifier: GPL-3.0-only). 직접 만든 앱 아이콘과 스크린샷도 같은 조건으로 재배포할 수 있습니다. 별도 프로그램인 VB-CABLE, Android Platform Tools, Gradle Wrapper 및 기타 외부 구성 요소에는 각각의 라이선스가 적용됩니다.
+
+The original DontBuyMic Android and Windows code, tests, installer scripts, project icons and screenshots are licensed under GPL-3.0-only. Third-party components retain their own licenses.
+
+[개인정보 안내 / Privacy](PRIVACY.md) · [Android 빌드 안내 / Building](BUILD.md)

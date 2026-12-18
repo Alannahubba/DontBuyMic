@@ -25,5 +25,11 @@ Pop-Location
 
 ## 릴리스
 
-Git 태그는 v0.2.1을 사용합니다. Releases에는 설치파일과 서명된 APK, SHA256SUMS.txt를 첨부합니다. 개발용 단독 EXE, 디버그 APK, 설정 및 로그는 포함하지 않습니다.
+Android 0.2.2 태그는 v0.2.2입니다. Windows 설치파일은 0.2.1에서 변경되지 않았습니다. Releases에는 설치파일과 서명된 APK, SHA256SUMS.txt를 첨부합니다. 개발용 단독 EXE, 디버그 APK, 설정 및 로그는 포함하지 않습니다.
 
+## Android package for F-Droid
+
+Use OpenJDK 17, Android SDK 36 and the Gradle version pinned in android/gradle/wrapper/gradle-wrapper.properties. The Gradle root is android and the application module is android/app. From the repository root run `cd android && sh gradlew --no-daemon :app:assembleRelease`. This target needs no Windows receiver, ADB distribution, VB-CABLE installer, credentials or signing keys. The unsigned APK is in app/build/outputs/apk/release. For upstream signature verification compare the rebuild to the APK attached to the corresponding release.
+
+Application ID: net.dontbuymic.app
+Signing certificate SHA-256: 6e98d333e7def6139cb0d73aa809259f696dc632a8eb3fe3b7468ef423a2e34c

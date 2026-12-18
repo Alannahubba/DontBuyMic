@@ -1,0 +1,12 @@
+Send 48 kHz mono audio from your phone to a Windows PC. The phone interface is in Korean.
+
+Start the Windows receiver, then find the PC on the same Wi-Fi network. You can also use USB tethering without USB debugging or enter the PC address and six-digit code manually.
+
+• Mute and resume audio from your phone.
+• Continue streaming with the screen locked.
+• Listen with headphones or speakers. The virtual microphone mode on Windows uses the optional proprietary VB-CABLE driver.
+
+Windows receiver and source code:
+https://github.com/Alannahubba/DontBuyMic
+
+Use trusted networks only. Discovery shares the connection code on the local network. Connection details and audio are not encrypted.
