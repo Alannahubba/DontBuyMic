@@ -36,55 +36,174 @@ public final class Discovery {
      * @return PCs found, in discovery order; empty when nothing answered.
      */
     public static List<FoundPc> scan(android.content.Context context, boolean broadcast) {
+        return broadcast ? scanWifi(context) : scanTethering();
+    }
+
+    private static final class WifiEndpoint {
+        final String iface;
+        final InterfaceAddress address;
+        WifiEndpoint(String iface, InterfaceAddress address) { this.iface = iface; this.address = address; }
+        String key() { return iface + "/" + address.getAddress().getHostAddress(); }
+    }
+
+    private static List<FoundPc> scanWifi(android.content.Context context) {
         Map<String, FoundPc> found = new LinkedHashMap<>();
+        List<WifiEndpoint> endpoints;
+        try { endpoints = wifiEndpoints(context); }
+        catch (java.io.IOException error) { throw new IllegalStateException("Wi-Fi interface enumeration failed: " + error.getMessage(), error); }
+        if (endpoints.isEmpty()) throw new IllegalStateException("No active Wi-Fi or hotspot IPv4 interface was found.");
+
         String nonce = UUID.randomUUID().toString().replace("-", "");
         byte[] query = ("DBM_DISCOVER_1:" + nonce).getBytes(StandardCharsets.US_ASCII);
-        try (DatagramSocket socket = new DatagramSocket(null)) {
-            InterfaceAddress wifi = broadcast ? wifiAddress(context) : null;
-            if (broadcast && wifi == null) throw new IllegalStateException("Wi-Fi에 연결한 뒤 다시 검색하세요.");
-            socket.bind(new InetSocketAddress(wifi == null ? null : wifi.getAddress(), 0));
-            socket.setBroadcast(broadcast);
-            socket.setSoTimeout(250);
-            Collection<InetAddress> targets = broadcast
-                    ? Collections.singleton(wifi.getBroadcast())
-                    : tetheringTargets();
-            if (targets.isEmpty()) return Collections.emptyList();
-            long end = android.os.SystemClock.elapsedRealtime() + (broadcast ? 3500 : 3000);
+        List<DatagramSocket> sockets = new ArrayList<>();
+        List<WifiEndpoint> activeEndpoints = new ArrayList<>();
+        try {
+            for (WifiEndpoint endpoint : endpoints) {
+                try {
+                    DatagramSocket socket = new DatagramSocket(null);
+                    socket.setReuseAddress(false);
+                    socket.setBroadcast(true);
+                    socket.bind(new InetSocketAddress(endpoint.address.getAddress(), 0));
+                    socket.setSoTimeout(80);
+                    sockets.add(socket);
+                    activeEndpoints.add(endpoint);
+                    if (BuildConfig.DEBUG) android.util.Log.i("DBM-Diag", "Wi-Fi discovery iface=" + endpoint.iface
+                            + " local=" + endpoint.address.getAddress().getHostAddress()
+                            + " prefix=" + endpoint.address.getNetworkPrefixLength()
+                            + " broadcast=" + endpoint.address.getBroadcast().getHostAddress());
+                } catch (java.io.IOException | SecurityException error) {
+                    if (BuildConfig.DEBUG) android.util.Log.w("DBM-Diag", "Cannot bind discovery socket on " + endpoint.key(), error);
+                }
+            }
+            if (sockets.isEmpty()) throw new IllegalStateException("Could not bind a UDP socket to any Wi-Fi interface.");
+
+            long end = android.os.SystemClock.elapsedRealtime() + 3500;
             long nextSend = 0;
             while (!Thread.currentThread().isInterrupted() && android.os.SystemClock.elapsedRealtime() < end) {
                 long now = android.os.SystemClock.elapsedRealtime();
                 if (now >= nextSend) {
-                    for (InetAddress target : targets) {
-                        try { socket.send(new DatagramPacket(query, query.length, target, DISCOVERY_PORT)); }
-                        catch (java.io.IOException ignored) {}
+                    for (int i = 0; i < sockets.size(); i++) {
+                        WifiEndpoint endpoint = activeEndpoints.get(i);
+                        try {
+                            sockets.get(i).send(new DatagramPacket(query, query.length, endpoint.address.getBroadcast(), DISCOVERY_PORT));
+                        } catch (java.io.IOException | SecurityException error) {
+                            if (BuildConfig.DEBUG) android.util.Log.w("DBM-Diag", "Discovery send failed on " + endpoint.key(), error);
+                        }
                     }
-                    nextSend = now + (broadcast ? 800 : 1000);
+                    nextSend = now + 800;
+                }
+                for (int i = 0; i < sockets.size(); i++) {
+                    DatagramSocket socket = sockets.get(i);
+                    WifiEndpoint endpoint = activeEndpoints.get(i);
+                    try {
+                        DatagramPacket reply = new DatagramPacket(new byte[1024], 1024);
+                        socket.receive(reply);
+                        if (!(reply.getAddress() instanceof Inet4Address) || !sameSubnet(endpoint.address, reply.getAddress())) continue;
+                        acceptReply(reply, nonce, found);
+                    } catch (SocketTimeoutException ignored) {
+                    } catch (java.io.IOException error) {
+                        if (BuildConfig.DEBUG) android.util.Log.w("DBM-Diag", "Discovery receive failed on " + endpoint.key(), error);
+                    }
+                }
+            }
+        } finally {
+            for (DatagramSocket socket : sockets) socket.close();
+        }
+        if (BuildConfig.DEBUG) android.util.Log.i("DBM-Diag", "Wi-Fi discovery completed: interfaces=" + activeEndpoints.size() + " PCs=" + found.size());
+        return new ArrayList<>(found.values());
+    }
+
+    private static List<WifiEndpoint> wifiEndpoints(android.content.Context context) throws java.io.IOException {
+        Map<String, WifiEndpoint> result = new LinkedHashMap<>();
+        android.net.ConnectivityManager cm = context.getSystemService(android.net.ConnectivityManager.class);
+        if (cm != null) {
+            for (android.net.Network network : cm.getAllNetworks()) {
+                android.net.NetworkCapabilities caps = cm.getNetworkCapabilities(network);
+                if (caps == null || !caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)
+                        || caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)) continue;
+                android.net.LinkProperties link = cm.getLinkProperties(network);
+                if (link != null && link.getInterfaceName() != null) addInterface(result, link.getInterfaceName());
+            }
+        }
+        // SoftAP is not always exposed as a TRANSPORT_WIFI Network. Inspect
+        // kernel interfaces as a fallback, restricted to Wi-Fi-like names.
+        Enumeration<NetworkInterface> interfaces = NetworkInterface.getNetworkInterfaces();
+        if (interfaces != null) while (interfaces.hasMoreElements()) {
+            NetworkInterface iface = interfaces.nextElement();
+            if (!iface.isUp() || iface.isLoopback() || isTetheringInterface(iface)) continue;
+            String name = iface.getName() == null ? "" : iface.getName().toLowerCase(Locale.ROOT);
+            String display = iface.getDisplayName() == null ? "" : iface.getDisplayName().toLowerCase(Locale.ROOT);
+            String id = name + " " + display;
+            boolean wifiLike = name.startsWith("wlan") || name.startsWith("wifi") || name.startsWith("softap")
+                    || name.startsWith("ap") || id.contains("wireless") || id.contains("wi-fi") || id.contains("wifi");
+            if (wifiLike) addInterface(result, iface.getName());
+        }
+        if (BuildConfig.DEBUG) for (WifiEndpoint endpoint : result.values()) {
+            android.util.Log.i("DBM-Diag", "Wi-Fi candidate " + endpoint.iface + " "
+                    + endpoint.address.getAddress().getHostAddress() + "/" + endpoint.address.getNetworkPrefixLength());
+        }
+        return new ArrayList<>(result.values());
+    }
+
+    private static void addInterface(Map<String, WifiEndpoint> result, String name) throws java.net.SocketException {
+        NetworkInterface iface = NetworkInterface.getByName(name);
+        if (iface == null || !iface.isUp() || iface.isLoopback() || isTetheringInterface(iface)) return;
+        for (InterfaceAddress address : iface.getInterfaceAddresses()) {
+            InetAddress local = address.getAddress();
+            if (!(local instanceof Inet4Address) || local.isLoopbackAddress() || local.isLinkLocalAddress()
+                    || address.getBroadcast() == null) continue;
+            result.putIfAbsent(name + "/" + local.getHostAddress(), new WifiEndpoint(name, address));
+        }
+    }
+
+    private static boolean sameSubnet(InterfaceAddress local, InetAddress remote) {
+        int prefix = local.getNetworkPrefixLength();
+        if (prefix < 0 || prefix > 32) return false;
+        return (((toLong(local.getAddress().getAddress()) ^ toLong(remote.getAddress())) & mask(prefix)) == 0);
+    }
+
+    private static void acceptReply(DatagramPacket reply, String nonce, Map<String, FoundPc> found) {
+        try {
+            JSONObject json = new JSONObject(new String(reply.getData(), 0, reply.getLength(), StandardCharsets.UTF_8));
+            if (!"DontBuyMic".equals(json.optString("app")) || !nonce.equals(json.optString("nonce"))
+                    || json.optInt("port") != TCP_PORT || !json.optString("code").matches("[0-9]{6}")) return;
+            String address = reply.getAddress().getHostAddress();
+            String instance = json.optString("instance", "");
+            found.putIfAbsent(PcIdentity.valid(instance) ? instance : "address:" + address,
+                    new FoundPc(json.optString("name", "PC"), address, json.getString("code"), instance));
+        } catch (org.json.JSONException ignored) {}
+    }
+
+    private static List<FoundPc> scanTethering() {
+        Map<String, FoundPc> found = new LinkedHashMap<>();
+        String nonce = UUID.randomUUID().toString().replace("-", "");
+        byte[] query = ("DBM_DISCOVER_1:" + nonce).getBytes(StandardCharsets.US_ASCII);
+        try (DatagramSocket socket = new DatagramSocket(null)) {
+            Collection<InetAddress> targets = tetheringTargets();
+            if (targets.isEmpty()) return Collections.emptyList();
+            socket.bind(new InetSocketAddress(0));
+            socket.setSoTimeout(250);
+            long end = android.os.SystemClock.elapsedRealtime() + 3000;
+            long nextSend = 0;
+            while (!Thread.currentThread().isInterrupted() && android.os.SystemClock.elapsedRealtime() < end) {
+                long now = android.os.SystemClock.elapsedRealtime();
+                if (now >= nextSend) {
+                    for (InetAddress target : targets) try {
+                        socket.send(new DatagramPacket(query, query.length, target, DISCOVERY_PORT));
+                    } catch (java.io.IOException ignored) {}
+                    nextSend = now + 1000;
                 }
                 try {
                     DatagramPacket reply = new DatagramPacket(new byte[1024], 1024);
                     socket.receive(reply);
-                    if (wifi != null) {
-                        if (!(reply.getAddress() instanceof Inet4Address)) continue;
-                        long subnetMask = mask(wifi.getNetworkPrefixLength());
-                        long delta = toLong(wifi.getAddress().getAddress()) ^ toLong(reply.getAddress().getAddress());
-                        if ((delta & subnetMask) != 0) continue;
-                    }
-                    JSONObject json = new JSONObject(new String(reply.getData(), 0, reply.getLength(), StandardCharsets.UTF_8));
-                    if (!"DontBuyMic".equals(json.optString("app")) || !nonce.equals(json.optString("nonce"))
-                            || json.optInt("port") != TCP_PORT || !json.optString("code").matches("[0-9]{6}")) continue;
-                    String address = reply.getAddress().getHostAddress();
-                    String instance = json.optString("instance", "");
-                    found.putIfAbsent(PcIdentity.valid(instance) ? instance : "address:" + address, new FoundPc(json.optString("name", "PC"), address, json.getString("code"), instance));
-                } catch (SocketTimeoutException ignored) {
-                } catch (org.json.JSONException ignored) {}
+                    if (reply.getAddress() instanceof Inet4Address) acceptReply(reply, nonce, found);
+                } catch (SocketTimeoutException ignored) {}
             }
         } catch (java.io.IOException | SecurityException error) {
-            if (BuildConfig.DEBUG) android.util.Log.w("DBM-Diag", "UDP discovery failed", error);
-            if (found.isEmpty()) throw new IllegalStateException("UDP 검색 실패 · " + error.getMessage(), error);
+            if (found.isEmpty()) throw new IllegalStateException("USB tethering UDP discovery failed: " + error.getMessage(), error);
         }
         return new ArrayList<>(found.values());
     }
-
     // Restrict Wi-Fi discovery to its local address and directed broadcast.
     // A global broadcast also reaches the USB adapter on a tethered PC.
     private static InterfaceAddress wifiAddress(android.content.Context context) throws SocketException {

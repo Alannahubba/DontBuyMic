@@ -1,11 +1,11 @@
-﻿# DontBuyMic
+# DontBuyMic
 
 Turn an Android phone into a Windows PC microphone, or send PC audio to the phone. The Windows receiver also includes speaker output and karaoke effects.
 
 ## Latest release
 
 - **Windows receiver and installer: v0.2.5**
-- **Android app: v0.2.4 (unchanged in this Windows update)**
+- **Android app: v0.2.5 (Wi-Fi/phone-hotspot discovery update)**
 
 Downloads:
 - [Windows installer](https://github.com/Alannahubba/DontBuyMic/releases/latest/download/DontBuyMic_Setup.exe)

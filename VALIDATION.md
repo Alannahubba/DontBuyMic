@@ -1,4 +1,4 @@
-﻿# DontBuyMic v0.2.5 validation
+# DontBuyMic v0.2.5 validation
 
 ## Focused Windows regression tests
 
@@ -22,9 +22,12 @@ Executed on ALANCOM with Python 3.12:
 - Windows installer SHA-256: `5E698538BBC47B1655E3C8FC6F1ACC5FD9CCFC932E9918F2E9D895181116BBFB`.
 
 ## Android
-
-Android remains version 0.2.4 (versionCode 6). This release does not change Android source or the APK.
-
+- Version 0.2.5 (versionCode 7).
+- Gradle assembleDebug and testDebugUnitTest completed successfully.
+- lintDebug completed successfully.
+- Hotspot discovery from Galaxy S23+ to Galaxy Book was confirmed by the user.
+- Existing debug signing certificate retained; in-place APK upgrade succeeded.
+- General Wi-Fi and USB tethering regression checks were not repeated in this update.
 ## Scope note
 
 The focused regression suite above passed. The broader legacy test discovery was not used as a release gate because an older Tk/network lifecycle test (`test_audio_init.AudioFailureTests.test_close_releases_everything_after_audio_failure`) stalled in this environment. No source changes were made to that test or its lifecycle path as part of this release.

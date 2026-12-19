@@ -1,23 +1,23 @@
-﻿# DontBuyMic v0.2.5
+# DontBuyMic v0.2.5 final package
 
-## Windows release
+## Windows
+- Windows application and installer remain v0.2.5, unchanged from the already published Windows release.
 - WASAPI endpoint IDs are stored independently for PC microphone and speaker modes.
-- Output routes are validated against the selected mode. Mismatched or unavailable endpoints are blocked rather than silently substituted.
-- The receiver recovers when the selected output endpoint disappears or changes.
-- The application version is displayed in Advanced Settings > General.
-- The main window startup height is expanded so the primary controls, including Advanced Settings, are visible on normal-height displays.
-- Startup/shutdown handling was checked for stale TCP 48765 and UDP 48766 listeners. The single-instance mutex prevents duplicate app sessions.
-- The Windows installer includes the VB-CABLE driver package and skips driver installation when the driver is already detected.
+- Output route validation, recovery, version display, startup window sizing, and single-instance/socket lifecycle fixes are included.
 
-## Android
-Android remains at version 0.2.4 (versionCode 6). No Android source or APK update is included in this Windows-only release.
+## Android 0.2.5 (versionCode 7)
+- Wi-Fi discovery now enumerates available Wi-Fi client and SoftAP IPv4 interfaces rather than relying only on ConnectivityManager's first Wi-Fi network.
+- Opens an independently bound UDP discovery socket per usable Wi-Fi/SoftAP interface.
+- Sends discovery to each interface's calculated broadcast address and validates replies against that interface subnet.
+- Keeps USB/RNDIS tethering discovery on its separate existing path.
+- Galaxy S23+ hotspot to Galaxy Book discovery and connection were confirmed successful by the user.
 
 ## Validation
-- Python syntax compilation passed during the release build.
-- Focused Windows regression suite: 41 tests passed across ADB ownership, transport, USB tethering detection, single-instance/tray restoration, and WASAPI route guard.
-- Clean PyInstaller build completed.
-- Inno Setup installer compilation completed.
-- Installed app launched and bound TCP 48765 / UDP 48766 successfully after a clean restart.
-- SHA-256 checksums for the Windows executable and installer are recorded in the release build's `SHA256SUMS.txt`.
+- Android Gradle `:app:assembleDebug` and `:app:testDebugUnitTest`: BUILD SUCCESSFUL.
+- Android `:app:lintDebug`: BUILD SUCCESSFUL. No unit test sources were present; lint completed without build failure.
+- Debug APK installed as an in-place upgrade using the existing Android debug signing certificate.
+- APK SHA-256: `4fce8ff4471987cf689d77833961a96d1e033a224f167876735787d2b9a07d95`.
+- Windows installer reused unchanged; no Windows source changes in this Android hotspot update.
+- Normal Wi-Fi and USB tethering regression checks are deferred because those paths were previously working and were not re-tested in this session.
 
-Existing user settings are preserved by the installer.
+Existing Android app data is preserved by the in-place upgrade. The APK is a debug-signed build, not a Play Store release artifact.
