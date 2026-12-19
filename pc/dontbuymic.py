@@ -39,7 +39,10 @@ import time
 from tkinter import ttk, messagebox
 
 import sounddevice as sd
+import route_guard
 from karaoke import Karaoke
+
+VERSION = "0.2.5"
 from plc import Concealer
 from core import AudioBuffer, Receiver, RATE, FRAMES, PORT
 from connect import DiscoveryServer, connect_usb, terminate_adb, release_reverse
@@ -586,7 +589,9 @@ def truncate_device_name(full_name, limit=DEVICE_NAME_LIMIT, font=None, width=No
 
 
 class App:
-    def __init__(self, root):
+    def __init__(self, root, *, monitor=None):
+        self.monitor = monitor
+        self.routes = settings.load_routes() if monitor else {}
         self.root = root
         self.buffer = AudioBuffer()
         self.receiver = self.stream = None
@@ -846,7 +851,13 @@ class App:
             # fit, making mode changes widen the window progressively.
             saved_geometry = getattr(self, "_saved_main_geometry", None)
             if saved_geometry:
-                width, height, x, y = saved_geometry
+                # Preserve the saved width and position, but migrate older short
+                # startup geometries.  The main window should show every primary
+                # control, including the Advanced Settings button, without a
+                # scrollbar on a normal-height display.
+                width, _saved_height, x, y = saved_geometry
+                height = max(self.outer.winfo_reqheight() + pad, self.px(560))
+                height = min(height, max(1, work_h - 24))
                 self._saved_main_geometry = None
             elif getattr(self, "_placed", False):
                 if not self.root.winfo_viewable():
@@ -861,8 +872,8 @@ class App:
                 # still get the same work-area cap and the canvas supplies scroll.
                 width = min(max(min_w, self.outer.winfo_reqwidth() + pad),
                             max(1, work_w - 24))
-                height = min(self.outer.winfo_reqheight() + pad,
-                             max(1, work_h - 24))
+                height = max(self.outer.winfo_reqheight() + pad, self.px(560))
+                height = min(height, max(1, work_h - 24))
             width = min(width, max(1, work_w - 24))
             height = min(height, max(1, work_h - 24))
             self._apply_wraplength(max(self.px(240), width - self.px(6)))
@@ -957,6 +968,11 @@ class App:
         self.startup_button = ttk.Button(startup_row, command=self.toggle_startup)
         self.startup_button.pack(side="right")
         self.refresh_startup()
+        version_row = ttk.Frame(self.tab_general)
+        version_row.pack(fill="x", pady=(6, 0))
+        self.version_label = ttk.Label(version_row, text=f"\ubc84\uc804 v{VERSION}",
+                                       style="Hint.TLabel", anchor="e")
+        self.version_label.pack(side="right")
 
         # Top connection status card: shows the actual state only.  The USB
         # tethering detail stays hidden until a tethering address is live.
@@ -984,7 +1000,9 @@ class App:
         # Output mode card
         mode_card = ttk.Frame(outer, style="Panel.TFrame", padding=(self.px(14), self.px(11)))
         mode_card.pack(fill="x", pady=(0, 12))
-        ttk.Label(mode_card, text="PC 출력 방식", style="Section.TLabel").pack(anchor="w")
+        mode_heading = ttk.Frame(mode_card, style="Surface.TFrame")
+        mode_heading.pack(fill="x")
+        ttk.Label(mode_heading, text="PC 출력 방식", style="Section.TLabel").pack(side="left")
         self.mode_toggle = ModeToggle(
             mode_card,
             options=[(settings.MODE_PC_MIC, "PC 마이크 모드"),
@@ -1199,6 +1217,8 @@ class App:
             return
         if mode == self.mode:
             return
+        if getattr(self, "monitor", None):
+            self.monitor.enabled = False
         if getattr(self, "fx", None) is not None:
             self.fx = None
             self.sing.set(False)
@@ -1217,7 +1237,8 @@ class App:
         if self.receiver and not self.starting:
             if not self._restart_output():
                 self._report_output_unavailable()
-            self.status.set(f"{self._mode_label(mode)} 모드로 전환 · 연결은 그대로 유지됨")
+            else:
+                self.status.set(f"{self._mode_label(mode)} 모드로 전환 · 연결은 그대로 유지됨")
         self.fit_window()
         self._sync_scroll_region()
 
@@ -1234,7 +1255,12 @@ class App:
             self._clear_combobox()
             return
         pool = [device for _, device in self.output_devices]
-        position = device_select.pick_position(pool, self.mode, self.saved_device_name)
+        if getattr(self, "monitor", None):
+            default = next((h["default_output_device"] for h in self.hostapis
+                            if h["name"] == "Windows WASAPI"), -1)
+            position = route_guard.select(self.output_devices, self.mode, self.routes.get(self.mode), default)
+        else:
+            position = device_select.pick_position(pool, self.mode, self.saved_device_name)
         if position is None:
             # PC microphone mode without a virtual cable: nothing is selected,
             # so nothing can start on a speaker by accident.
@@ -1279,6 +1305,8 @@ class App:
             else:
                 self.mode_warning_text.set("사용할 수 있는 출력 장치가 없습니다.")
                 self.cable_download_button.pack_forget()
+            if getattr(self, "monitor", None) and self.routes.get(self.mode):
+                self.mode_warning_text.set("저장한 장치를 찾을 수 없습니다. 고급 설정에서 장치를 다시 선택하세요.")
             if not self.mode_warning_shown:
                 self.mode_warning.pack(fill="x", pady=(10, 0))
                 self.mode_warning_shown = True
@@ -1448,6 +1476,13 @@ class App:
         current = self.devices.current()
         if current < 0 or current >= len(self.output_devices):
             return
+        if getattr(self, "monitor", None):
+            choice = self.output_devices[current][1]
+            if not route_guard.allowed(choice, self.mode):
+                self._apply_device_selection()
+                self.status.set("현재 모드에 맞는 출력 장치를 선택하세요.")
+                return
+            self.routes[self.mode] = choice["endpoint"]
         if self.mode == settings.MODE_PC_MIC and not device_select.is_cable_input(
                 self.output_devices[current][1]):
             # Manual selection cannot override the mode's device rule.
@@ -1459,6 +1494,8 @@ class App:
         self.saved_device_name = self.output_devices[current][1]["name"]
         self._show_mode_state()
         self._save_settings()
+        if self.monitor and self.receiver and not self._restart_output():
+            self._report_output_unavailable()
 
     def _clear_combobox(self):
         """Leave the combobox with no selection.
@@ -1486,7 +1523,8 @@ class App:
         try:
             settings.save(self.mode, self.saved_device_name,
                           self._window_geometry(self.root),
-                          self._window_geometry(self.settings_dialog))
+                          self._window_geometry(self.settings_dialog),
+                          **({"routes": self.routes} if getattr(self, "monitor", None) else {}))
         except OSError as error:
             self.status.set(f"설정 저장 실패: {error}")
 
@@ -1497,6 +1535,8 @@ class App:
         webbrowser.open(device_select.CABLE_DOWNLOAD_URL)
 
     def _start_cable_watch(self):
+        if getattr(self, "monitor", None):
+            return  # The verified route monitor handles hot-plug and recovery.
         """Begin periodic audio-device re-enumeration while cable is missing.
 
         The watch runs on a Tk ``after`` timer so it stays on the main thread
@@ -1549,7 +1589,7 @@ class App:
                 raw = list(sd.query_devices())
             self._raw_devices = raw
             self.hostapis = sd.query_hostapis()
-            new_devices = device_select.output_devices(raw)
+            new_devices = self._outputs(raw)
             cable_position = device_select.find_cable_input(
                 [d for _, d in new_devices])
             if cable_position is not None:
@@ -2016,7 +2056,15 @@ class App:
 
         threading.Thread(target=work, daemon=True).start()
 
+    def _outputs(self, raw):
+        if getattr(self, "monitor", None):
+            return route_guard.outputs(sd, raw, self.hostapis)
+        return device_select.output_devices(raw)
+
     def refresh_devices(self):
+        if getattr(self, "monitor", None) and self.receiver:
+            self._recover_route()
+            return
         if self.receiver and self.stream:
             # Active audio stream: safe enumeration without terminating PortAudio.
             try:
@@ -2043,7 +2091,7 @@ class App:
                 raise RuntimeError(f"오디오 장치를 다시 초기화하지 못했습니다: {error}") from error
             self._raw_devices = list(sd.query_devices())
             self.hostapis = sd.query_hostapis()
-            self.output_devices = device_select.output_devices(self._raw_devices)
+            self.output_devices = self._outputs(self._raw_devices)
             self.devices["values"] = [device_select.label(position, device, self.hostapis)
                                       for position, device in self.output_devices]
             self._apply_device_selection()
@@ -2099,8 +2147,11 @@ class App:
             block = FRAMES // 2 if fast else FRAMES
             if getattr(self, "fx", None) is not None:
                 self.fx = Karaoke(block)
+            guard = getattr(self, "monitor", None)
+            if guard:
+                guard.start(device, self.mode)
             candidates = [(index, device)]
-            if fast:
+            if fast and not guard:
                 preferred = self._wasapi_match(device)
                 if preferred is not None and preferred[0] != index:
                     candidates.insert(0, preferred)
@@ -2111,6 +2162,19 @@ class App:
                         device=output_index, channels=self.channels, dtype="int16",
                         latency="low", callback=self.callback)
                     self.stream.start()
+                    if guard:
+                        for attempt in range(4):
+                            try:
+                                guard.verify()
+                                break
+                            except OSError:
+                                if attempt == 3:
+                                    raise
+                                time.sleep(.025)
+                        self.buffer.clear()
+                        self.routes[self.mode] = guard.expected
+                        self._save_settings()
+                        guard.enabled = True
                     break
                 except Exception:
                     if self.stream is not None:
@@ -2126,9 +2190,61 @@ class App:
             self.events.put(("status", f"오디오 출력 시작 실패: {error}"))
             return False
 
+    def _recover_route(self):
+        guard = self.monitor
+        guard.enabled = False
+        guard.retry = time.monotonic() + 5
+        try:
+            self._close_output()
+            self.buffer.clear()
+            sd._terminate()
+            sd._initialize()
+            self._raw_devices = list(sd.query_devices())
+            self.hostapis = sd.query_hostapis()
+            self.output_devices = self._outputs(self._raw_devices)
+            self.devices["values"] = [device_select.label(i, d, self.hostapis)
+                                      for i, d in self.output_devices]
+            self._apply_device_selection()
+            self._show_mode_state()
+            if self._open_output():
+                self.status.set("출력 경로 확인 완료")
+                return
+        except Exception as error:
+            self.events.put(("status", f"출력 장치 재검색 실패: {error}"))
+        self.status.set("출력 차단 · 고급 설정에서 장치를 다시 선택하세요.")
+
+    def _check_route(self):
+        guard = getattr(self, "monitor", None)
+        now = time.monotonic()
+        if not guard or not self.receiver or self.starting or now < guard.next_check:
+            return
+        guard.next_check = now + 1
+        if self.stream:
+            try:
+                if guard.enabled and self.stream.active:
+                    previous = guard.present
+                    guard.verify()
+                    if previous == guard.present:
+                        return
+            except Exception:
+                pass
+            guard.enabled = False
+        if now >= guard.retry:
+            if not self.stream and self.device_position is None:
+                try:
+                    present, _ = route_guard.audio_state(False)
+                    if present == guard.present:
+                        return
+                    guard.present = present
+                except OSError:
+                    pass
+            self._recover_route()
+
     def _close_output(self):
         """Release the output stream on its own, so a failing close() cannot
         leave PortAudio running on the device of the previous mode."""
+        if getattr(self, "monitor", None):
+            self.monitor.enabled = False
         if self.stream:
             try:
                 self.stream.stop()
@@ -2151,6 +2267,9 @@ class App:
         return self._open_output()
 
     def _report_output_unavailable(self):
+        if getattr(self, "monitor", None) and self.routes.get(self.mode):
+            self.events.put(("status", "출력 차단 · 고급 설정에서 장치를 확인하세요."))
+            return
         """Tell the user why nothing is audible, without touching the network."""
         if self.mode == settings.MODE_PC_MIC:
             self.events.put(("status", device_select.cable_guidance(
@@ -2160,6 +2279,10 @@ class App:
             self.events.put(("status", "출력 장치를 찾을 수 없습니다."))
 
     def callback(self, outdata, frames, time_info, status):
+        guard = getattr(self, "monitor", None)
+        if guard and not guard.enabled:
+            outdata[:] = bytes(len(outdata))
+            return
         if frames == FRAMES // 2:
             use_plc = (self.buffer.wifi_stream and self.fx is not None and
                        not self.muted and self.gain and self.receiver and self.receiver.client)
@@ -2260,7 +2383,7 @@ class App:
             self.events.put(("status", "Wi-Fi 자동 검색 포트가 사용 중입니다. USB 또는 수동 연결을 사용하세요."))
         self.receiving = True
         self.starting = False
-        self.devices.configure(state="disabled")
+        self.devices.configure(state="readonly" if self.monitor else "disabled")
         self.start_button.configure(state="disabled")
         self._update_transport()
         # 2. Try audio output; keep network running even if it fails.
@@ -2347,6 +2470,7 @@ class App:
             pass
 
     def tick(self):
+        self._check_route()
         self._audio_diagnostics()
         while not self.events.empty():
             kind, text = self.events.get()
@@ -2536,7 +2660,7 @@ if __name__ == "__main__":
         sys.exit(1)
     declare_dpi_awareness()
     root = tk.Tk()
-    app = App(root)
+    app = App(root, monitor=route_guard.Monitor())
     try:
         root.mainloop()
     finally:

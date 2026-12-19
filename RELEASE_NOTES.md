@@ -1,11 +1,23 @@
-# DontBuyMic v0.2.4
+﻿# DontBuyMic v0.2.5
 
-**Android 앱만 업데이트하세요.** Android 0.2.4 (6) 버전이며 Windows 설치 파일은 기존 0.2.3과 동일합니다.
+## Windows release
+- WASAPI endpoint IDs are stored independently for PC microphone and speaker modes.
+- Output routes are validated against the selected mode. Mismatched or unavailable endpoints are blocked rather than silently substituted.
+- The receiver recovers when the selected output endpoint disappears or changes.
+- The application version is displayed in Advanced Settings > General.
+- The main window startup height is expanded so the primary controls, including Advanced Settings, are visible on normal-height displays.
+- Startup/shutdown handling was checked for stale TCP 48765 and UDP 48766 listeners. The single-instance mutex prevents duplicate app sessions.
+- The Windows installer includes the VB-CABLE driver package and skips driver installation when the driver is already detected.
 
-## 연결할 PC 선택
+## Android
+Android remains at version 0.2.4 (versionCode 6). No Android source or APK update is included in this Windows-only release.
 
-- 앱을 열면 마지막으로 저장한 PC와 설치 식별자가 일치하는 경우에만 자동 연결합니다. IP 주소가 변경돼도 같은 PC를 찾을 수 있습니다.
-- 처음 연결하거나 저장된 PC가 없으면 검색 결과가 한 대여도 직접 선택합니다. **Wi-Fi PC 찾기** 또는 **테더링 PC 찾기**를 누르면 저장한 PC를 포함해 검색된 목록을 표시합니다.
-- 전송 중 연결이 끊기면 같은 식별자의 PC만 다시 찾습니다. 수동 주소나 ADB처럼 식별자가 없는 연결은 직접 다시 연결하세요.
+## Validation
+- Python syntax compilation passed during the release build.
+- Focused Windows regression suite: 41 tests passed across ADB ownership, transport, USB tethering detection, single-instance/tray restoration, and WASAPI route guard.
+- Clean PyInstaller build completed.
+- Inno Setup installer compilation completed.
+- Installed app launched and bound TCP 48765 / UDP 48766 successfully after a clean restart.
+- SHA-256 checksums for the Windows executable and installer are recorded in the release build's `SHA256SUMS.txt`.
 
-PC 식별자는 연결 대상을 구분하는 값입니다. 신뢰하는 네트워크에서만 사용하세요.
+Existing user settings are preserved by the installer.

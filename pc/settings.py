@@ -75,7 +75,7 @@ def load():
             "advanced_geometry": _geometry(raw.get("advanced_geometry"))}
 
 
-def save(mode, device_name, main_geometry=None, advanced_geometry=None):
+def save(mode, device_name, main_geometry=None, advanced_geometry=None, *, routes=None):
     """Write settings atomically, ignoring malformed geometry supplied by callers."""
     if mode not in MODES:
         mode = DEFAULT_MODE
@@ -83,6 +83,8 @@ def save(mode, device_name, main_geometry=None, advanced_geometry=None):
     payload = {"mode": mode, "device_name": name,
                "main_geometry": _geometry(main_geometry),
                "advanced_geometry": _geometry(advanced_geometry)}
+    if routes is not None:
+        payload["routes"] = dict(routes)
     target = settings_path()
     temporary = target.with_name(target.name + ".new")
     try:
@@ -95,3 +97,11 @@ def save(mode, device_name, main_geometry=None, advanced_geometry=None):
             pass
         raise
     return payload
+
+def load_routes():
+    try:
+        data = json.loads(settings_path().read_text(encoding="utf-8"))
+        routes = data.get("routes", {})
+        return {m: routes[m] for m in MODES if isinstance(routes.get(m), str) and routes[m]}
+    except (ValueError, OSError, AttributeError, TypeError):
+        return {}

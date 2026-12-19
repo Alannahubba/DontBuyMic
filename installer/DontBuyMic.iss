@@ -1,4 +1,4 @@
-﻿#define MyVersion "0.2.3"
+﻿#define MyVersion "0.2.5"
 [Setup]
 AppId=Alannahubba.DontBuyMic
 AppName=DontBuyMic
@@ -18,7 +18,7 @@ UninstallDisplayIcon={app}\DontBuyMic.exe
 WizardStyle=modern
 Compression=lzma2/normal
 SolidCompression=yes
-OutputDir=..\build\release-023
+OutputDir=..\build\release-025
 OutputBaseFilename=DontBuyMic_Setup
 AppMutex=Local\DontBuyMic.SingleInstance.Mutex
 SetupMutex=Local\DontBuyMic.Setup
@@ -32,7 +32,7 @@ Name: "ko"; MessagesFile: "compiler:Languages\Korean.isl"
 Name: "desktop"; Description: "바탕 화면에 바로가기 만들기"
 Name: "cable"; Description: "PC 마이크 모드용 VB-CABLE 설치 (이미 설치된 경우 건너뜀)"
 [Files]
-Source: "..\build\release-023\DontBuyMic.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\build\release-025\DontBuyMic.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\assets\DontBuyMic.ico"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\tools\adb\NOTICE.txt"; DestDir: "{app}"; DestName: "ADB-NOTICE.txt"; Flags: ignoreversion
 Source: "notice.txt"; DestDir: "{app}"; Flags: ignoreversion

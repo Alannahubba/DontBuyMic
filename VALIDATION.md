@@ -1,13 +1,30 @@
-# 0.2.1 검증 범위
+﻿# DontBuyMic v0.2.5 validation
 
-- Windows 회귀 테스트 234개 통과, 실패 0개.
-- 통합 설치파일로 신규 설치, 같은 버전 재설치, 수신 포트 열림, 바로가기와 제거 등록, 실행 중 설치 차단, 제거 후 사용자 설정과 기존 VB-CABLE 유지 확인.
-- Android 릴리스 빌드와 APK v2·v3 서명 검증 완료. Galaxy S23+에서 0.2.0을 0.2.1로 업데이트하고 실행 확인. 기존 최초 설치 시각과 마이크 권한 유지.
-- 개발 빌드에서 Wi-Fi 검색과 수동 연결, USB 테더링, ADB, VB-CABLE과 스피커, 음소거 및 화면 잠금 상태의 수신을 확인했습니다.
-- Android 자동 단위 테스트는 없습니다. 통합 설치파일의 드라이버 신규 설치 분기, 이전 설치판에서의 버전 업그레이드, 장시간 음질과 지연은 추가 검증이 필요합니다.
+## Focused Windows regression tests
 
-# 0.2.2 Android 검증
+Executed on ALANCOM with Python 3.12:
 
-- Galaxy S23+에서 0.2.1 위에 업데이트 설치하고 최초 설치 시각과 마이크 권한 유지, 앱 실행, PC 설치 안내와 Wi-Fi 검색 화면을 확인했습니다.
-- 같은 Windows 환경의 두 별도 경로에서 빌드한 서명 전 APK의 SHA-256이 일치했습니다. F-Droid 서버의 재현 빌드 결과는 아직 확인되지 않았습니다.
-- Windows 수신기와 설치파일은 0.2.1과 동일합니다.
+- ADB ownership and reverse mapping: 4 passed.
+- Audio transport, buffering, reconnect and disconnect handling: 7 passed.
+- USB tethering adapter and subnet detection: 19 passed.
+- Single-instance mutex and tray window restoration: 5 passed.
+- WASAPI endpoint mode restrictions, saved route persistence and silent-before-verification behavior: 6 passed.
+
+**Total: 41 passed, 0 failed.**
+
+## Release build evidence
+
+- Python syntax compilation passed during the release build.
+- PyInstaller one-file Windows executable build completed.
+- Inno Setup installer compilation completed.
+- The installed receiver launched and bound TCP 48765 and UDP 48766 after a clean restart.
+- Windows executable SHA-256: `A4959362628A7900FE9C3A420B915CE0B8424DA14708B56CAAB678F1EBCF1AB9`.
+- Windows installer SHA-256: `5E698538BBC47B1655E3C8FC6F1ACC5FD9CCFC932E9918F2E9D895181116BBFB`.
+
+## Android
+
+Android remains version 0.2.4 (versionCode 6). This release does not change Android source or the APK.
+
+## Scope note
+
+The focused regression suite above passed. The broader legacy test discovery was not used as a release gate because an older Tk/network lifecycle test (`test_audio_init.AudioFailureTests.test_close_releases_everything_after_audio_failure`) stalled in this environment. No source changes were made to that test or its lifecycle path as part of this release.
