@@ -1,0 +1,1 @@
+Reconnect only to the saved PC by installation ID. Select a different PC explicitly even when it is the only one found.

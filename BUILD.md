@@ -25,7 +25,7 @@ Pop-Location
 
 ## 릴리스
 
-Windows 및 Android 0.2.3 소스 태그는 v0.2.3입니다.
+v0.2.4는 Android 0.2.4 (6)와 기존 Windows 0.2.3 설치 파일을 제공합니다.
 
 ## Android package for F-Droid
 

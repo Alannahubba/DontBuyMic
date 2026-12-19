@@ -73,8 +73,8 @@ public final class Discovery {
                     if (!"DontBuyMic".equals(json.optString("app")) || !nonce.equals(json.optString("nonce"))
                             || json.optInt("port") != TCP_PORT || !json.optString("code").matches("[0-9]{6}")) continue;
                     String address = reply.getAddress().getHostAddress();
-                    String instance = json.optString("instance", address);
-                    found.putIfAbsent(instance, new FoundPc(json.optString("name", "PC"), address, json.getString("code"), instance));
+                    String instance = json.optString("instance", "");
+                    found.putIfAbsent(PcIdentity.valid(instance) ? instance : "address:" + address, new FoundPc(json.optString("name", "PC"), address, json.getString("code"), instance));
                 } catch (SocketTimeoutException ignored) {
                 } catch (org.json.JSONException ignored) {}
             }

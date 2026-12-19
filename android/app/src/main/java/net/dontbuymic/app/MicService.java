@@ -110,6 +110,18 @@ public class MicService extends Service {
             while (active) {
                 AudioRecord recorder = null;
                 try {
+                    if (attempt > 0) {
+                        Discovery.FoundPc match = rediscover(pcInstance);
+                        if (!active) break;
+                        if (match == null) {
+                            status = "이전에 선택한 PC를 찾는 중…";
+                            if (!sleepInterruptibly(BACKOFF_MS[Math.min(attempt - 1, BACKOFF_MS.length - 1)])) break;
+                            continue;
+                        }
+                        host = match.address;
+                        code = match.code;
+                        pcName = match.name;
+                    }
                     targetHost = host;
                     status = attempt == 0 ? "PC에 연결 중…"
                             : "재연결 중… (" + (attempt + 1) + "회)";
@@ -144,11 +156,6 @@ public class MicService extends Service {
                     // This is the only place where credentials are persisted,
                     // ensuring a wrong or stale code never overwrites saved identity.
                     android.content.SharedPreferences prefs = getSharedPreferences("net.dontbuymic.app_preferences", MODE_PRIVATE);
-                    if (pcInstance == null && host.equals(prefs.getString("host", ""))
-                            && code.equals(prefs.getString("code", ""))) {
-                        pcInstance = prefs.getString("pcInstance", "");
-                        pcName = prefs.getString("pcName", "");
-                    }
                     prefs.edit()
                         .putString("host", host)
                         .putString("code", code)
@@ -206,10 +213,12 @@ public class MicService extends Service {
                     if (!active) break;
                     streaming = false;
                     if (BuildConfig.DEBUG) android.util.Log.e("DBM-Diag", phase, error);
-                    // Temporary network loss or a PC that is restarting: retry
-                    // with increasing delays.  The saved PC may have a new IP
-                    // after a restart, so re-discover it by name when the
-                    // direct address keeps failing.
+                    // A manual address or ADB reverse has no verified discovery ID.
+                    if (!PcIdentity.valid(pcInstance)) {
+                        status = "연결이 끊겼습니다. 연결할 PC를 다시 선택하세요.";
+                        fatal = true;
+                        break;
+                    }
                     closeSocket();
                     if (recorder != null) {
                         recorder.release();
@@ -226,16 +235,6 @@ public class MicService extends Service {
                             : error instanceof EOFException ? "PC가 연결을 종료했습니다."
                             : phase + " 실패 · " + error.getClass().getSimpleName();
                     status = reason + "\n" + (delay / 1000) + "초 후 재시도 (" + attempt + "회)";
-                    if (((unreachable && attempt == 1) || attempt % 3 == 0) && !"127.0.0.1".equals(host) && host.equals(getSharedPreferences("net.dontbuymic.app_preferences", MODE_PRIVATE).getString("host", ""))) {
-                        String found = rediscoverSavedPc();
-                        if (active && found != null && !found.equals(host + " " + code)) {
-                            String[] parts = found.split(" ", 2);
-                            host = parts[0];
-                            code = parts[1];
-                            attempt = 0;
-                            delay = 0;
-                        }
-                    }
                     if (!sleepInterruptibly(delay)) break;
                 } finally {
                     lastWrite = 0;
@@ -264,27 +263,17 @@ public class MicService extends Service {
         return active;
     }
 
-    /**
-     * Re-finds the previously authenticated PC on the local network after its
-     * IP address changed (for example following a PC restart).  The PC is
-     * recognised by its persistent instance identifier or by the saved host
-     * address.  Name-only matching is removed: names can collide or change.
-     *
-     * @return "address code" of the matching PC, or null when not found.
-     */
-    private String rediscoverSavedPc() {
-        android.content.SharedPreferences prefs = getSharedPreferences("net.dontbuymic.app_preferences", MODE_PRIVATE);
-        String savedHost = prefs.getString("host", "");
-        String savedInstance = prefs.getString("pcInstance", "");
-        if (savedHost == null || savedHost.isEmpty()) return null;
-        try {
-            for (Discovery.FoundPc pc : Discovery.scan(this, true)) {
-                // Match by persistent instance identifier (preferred) or by address.
-                boolean same = savedInstance != null && !savedInstance.isEmpty()
-                        ? savedInstance.equals(pc.instance) : savedHost.equals(pc.address);
-                if (same) return pc.address + " " + pc.code;
+    private Discovery.FoundPc rediscover(String selectedId) {
+        for (boolean broadcast : new boolean[]{true, false}) {
+            if (!active) break;
+            try {
+                for (Discovery.FoundPc pc : Discovery.scan(this, broadcast)) {
+                    if (PcIdentity.matches(selectedId, pc.instance)) return pc;
+                }
+            } catch (IllegalStateException ignored) {
+                // This transport is unavailable. Never fall back to an old IP.
             }
-        } catch (Exception ignored) {}
+        }
         return null;
     }
 

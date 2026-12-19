@@ -15,11 +15,7 @@ import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.*;
-import java.io.DataInputStream;
-import java.io.IOException;
-import java.io.OutputStream;
 import java.net.*;
-import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.json.JSONObject;
@@ -30,7 +26,8 @@ public class MainActivity extends Activity {
     private Button primaryButton, mute;
     private LinearLayout advancedSection, manualSection, introSection, connectionCard;
     private Button advancedToggle;
-    private boolean resumed, scanning, pendingUsb, autoConnecting;
+    private boolean resumed, scanning, pendingUsb, choosing;
+    private String pendingName, pendingInstance;
     private boolean uiConnected, uiMuted;
     private int requestId;
     private boolean starting;
@@ -161,7 +158,7 @@ public class MainActivity extends Activity {
                 starting = false;
                 stopService(new Intent(this, MicService.class));
             } else {
-                begin();
+                discover(tetheringMonitor == null || !tetheringMonitor.isTetheringActive(), true);
             }
         });
         roundButton(primaryButton, Color.rgb(37, 99, 235));
@@ -340,7 +337,10 @@ public class MainActivity extends Activity {
         }, 300);
     }
 
-    private void discover(boolean broadcast) {
+    private void discover(boolean broadcast) { discover(broadcast, false); }
+
+    private void discover(boolean broadcast, boolean preferSaved) {
+        if (choosing || starting) return;
         if (scanning || !discoveryRunning.compareAndSet(false, true)) return;
         requestId++;
         starting = false;
@@ -364,10 +364,13 @@ public class MainActivity extends Activity {
                 scanning = false;
                 if (isDestroyed() || isFinishing()) return;
                 if (!resumed || discoveryCancelled) return;
-                for (Discovery.FoundPc pc : result) {
-                    if (matchesSavedPc(pc)) {
-                        connectSelected(pc.address, pc.code, pc.name, pc.instance);
-                        return;
+                String saved = prefs().getString("pcInstance", "");
+                if (preferSaved && !MicService.running) {
+                    for (Discovery.FoundPc pc : result) {
+                        if (PcIdentity.matches(saved, pc.instance)) {
+                            connectSelected(pc.address, pc.code, pc.name, pc.instance);
+                            return;
+                        }
                     }
                 }
                 if (result.isEmpty()) {
@@ -376,16 +379,15 @@ public class MainActivity extends Activity {
                             : "테더링 네트워크에서 PC를 찾지 못했습니다.";
                     if (!MicService.running) MicService.status = message;
                     status.setText(message);
-                } else if (result.size() == 1) {
-                    Discovery.FoundPc pc = result.get(0);
-                    connectSelected(pc.address, pc.code, pc.name, pc.instance);
                 } else {
+                    choosing = true;
                     String[] names = new String[result.size()];
                     for (int i = 0; i < result.size(); i++) names[i] = result.get(i).name + " (" + result.get(i).address + ")";
                     new AlertDialog.Builder(this).setTitle("연결할 PC 선택").setItems(names, (dialog, which) -> {
                         Discovery.FoundPc pc = result.get(which);
                         connectSelected(pc.address, pc.code, pc.name, pc.instance);
-                    }).setNegativeButton("취소", (dialog, which) -> { discoveryCancelled = true; }).show();
+                    }).setNegativeButton("취소", null)
+                      .setOnDismissListener(dialog -> choosing = false).show();
                 }
             });
         }, broadcast ? "DontBuyMic-discovery" : "DontBuyMic-tether").start();
@@ -396,63 +398,14 @@ public class MainActivity extends Activity {
     private void discoverTethering() { discover(false); }
 
     private void trySavedPc() {
-        if (manualDisconnect || MicService.rejected || starting || scanning || autoConnecting || MicService.running) return;
-        int id = requestId;
-        String savedHost = prefs().getString("host", "");
-        String savedCode = prefs().getString("code", "");
-        String savedInstance = prefs().getString("pcInstance", "");
-        if (savedHost == null || !android.util.Patterns.IP_ADDRESS.matcher(savedHost).matches()
-                || savedCode == null || !savedCode.matches("[0-9]{6}")) return;
-        autoConnecting = true;
-        status.setText("저장된 PC(" + savedHost + ")에 연결 중…");
-        new Thread(() -> {
-            boolean ok = false;
-            try (Socket socket = new Socket()) {
-                socket.connect(new InetSocketAddress(savedHost, 48765), 2500);
-                socket.setSoTimeout(2500);
-                OutputStream out = socket.getOutputStream();
-                out.write(("SM01" + savedCode).getBytes(StandardCharsets.US_ASCII));
-                out.flush();
-                byte[] response = new byte[2];
-                new DataInputStream(socket.getInputStream()).readFully(response);
-                ok = response[0] == 'O' && response[1] == 'K';
-            } catch (IOException ignored) {}
-            final boolean accepted = ok;
-            runOnUiThread(() -> {
-                autoConnecting = false;
-                if (isDestroyed() || isFinishing()) return;
-                if (!resumed || id != requestId || MicService.running) return;
-                if (accepted) {
-                    connectSelected(savedHost, savedCode, prefs().getString("pcName", ""), savedInstance);
-                } else {
-                    discover();
-                }
-            });
-        }, "DontBuyMic-saved-pc").start();
+        if (manualDisconnect || MicService.rejected || starting || scanning || choosing || MicService.running) return;
+        if (prefs().getString("host", "").isEmpty()) return;
+        discover(true, true);
     }
 
     private void onTetheringActivated() {
-        if (!resumed || isDestroyed() || isFinishing()) return;
-        if (manualDisconnect || MicService.rejected) return;
-        if (starting || MicService.running || autoConnecting || scanning) return;
-        String savedHost = prefs().getString("host", "");
-        String savedCode = prefs().getString("code", "");
-        if (savedHost != null && android.util.Patterns.IP_ADDRESS.matcher(savedHost).matches()
-                && savedCode != null && savedCode.matches("[0-9]{6}")) {
-            trySavedPc();
-        } else {
-            discover(false);
-        }
-    }
-
-    private boolean matchesSavedPc(Discovery.FoundPc pc) {
-        String savedHost = prefs().getString("host", "");
-        String savedInstance = prefs().getString("pcInstance", "");
-        if (savedHost == null || savedHost.isEmpty()) return false;
-        if (savedInstance != null && !savedInstance.isEmpty() && savedInstance.equals(pc.instance)) {
-            return true;
-        }
-        return savedHost.equals(pc.address);
+        if (!resumed || isDestroyed() || isFinishing() || manualDisconnect || MicService.rejected) return;
+        if (!starting && !scanning && !choosing && !MicService.running) discover(false, true);
     }
 
     private TextView label(LinearLayout parent, String text, int size) {
@@ -528,6 +481,8 @@ public class MainActivity extends Activity {
             code.setError("숫자 6자리를 입력하세요.");
             return;
         }
+        pendingName = name;
+        pendingInstance = instance;
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 1);
             return;
@@ -557,7 +512,7 @@ public class MainActivity extends Activity {
 
     @Override public void onRequestPermissionsResult(int request, String[] names, int[] results) {
         super.onRequestPermissionsResult(request, names, results);
-        if (request == 2 || (request == 1 && results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED)) begin();
+        if (request == 2 || (request == 1 && results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED)) begin(pendingName, pendingInstance);
         else Toast.makeText(this, "마이크 권한을 허용해야 전송할 수 있습니다.", Toast.LENGTH_LONG).show();
     }
 
@@ -570,7 +525,7 @@ public class MainActivity extends Activity {
         if (tetheringMonitor != null && tetheringMonitor.isTetheringActive()) {
             onTetheringActivated();
         }
-        if (!pendingUsb && !autoConnecting) trySavedPc();
+        else if (!pendingUsb) trySavedPc();
     }
 
     @Override protected void onPause() {
