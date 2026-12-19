@@ -35,9 +35,12 @@ import threading
 import ctypes
 import webbrowser
 from pathlib import Path
+import time
 from tkinter import ttk, messagebox
 
 import sounddevice as sd
+from karaoke import Karaoke
+from plc import Concealer
 from core import AudioBuffer, Receiver, RATE, FRAMES, PORT
 from connect import DiscoveryServer, connect_usb, terminate_adb, release_reverse
 import devices as device_select
@@ -593,6 +596,10 @@ class App:
         self.tray = None
         self.muted = False
         self.gain = 1.0
+        self.fx = None
+        self.guard_hits = self.output_gaps = 0
+        self.last_diag = None
+        self.echo_params = (.25, 9)
         self.level = 0
         self.channels = 2
         self.receiving = False
@@ -1033,6 +1040,48 @@ class App:
                                                style="WarnCard.TLabel", justify="left")
         self.speaker_warning_label.pack(anchor="w")
         self.wrapped_labels.append(self.speaker_warning_label)
+        panel = ttk.Frame(self.speaker_warning, style="WarnCard.TFrame")
+        panel.pack(fill="x", pady=(6, 0))
+        self.sing = tk.BooleanVar(value=False)
+        strength = tk.DoubleVar(value=25)
+        delay = tk.DoubleVar(value=180)
+        def update(*_):
+            amount = round(strength.get())
+            blocks = round(delay.get() / 20)
+            self.echo_params = (amount / 100, blocks)
+            mix_label.configure(text=f"에코 {amount}%")
+            time_label.configure(text=f"간격 {blocks*20} ms")
+        self.fast_monitor = tk.BooleanVar(value=True)
+        def refresh_monitor():
+            if self.stream is not None and not self._restart_output():
+                self._report_output_unavailable()
+
+        def toggle():
+            self.fx = Karaoke(FRAMES) if self.sing.get() else None
+            for scale in scales:
+                scale.configure(state="normal" if self.fx else "disabled")
+            fast_button.configure(state="normal" if self.fx else "disabled")
+            refresh_monitor()
+        fast_button = self.fast_button = ttk.Checkbutton(
+            panel, text="저지연 출력 (끊기면 해제)", variable=self.fast_monitor,
+            state="disabled", command=refresh_monitor)
+        fast_button.grid(row=3, columnspan=2, sticky="w")
+        ttk.Checkbutton(panel, text="노래방 모드 · 하울링 자동 억제",
+                        variable=self.sing, command=toggle).grid(row=0, columnspan=2, sticky="w")
+        panel.columnconfigure(1, weight=1)
+        self.echo_scales = scales = []
+        for row, (var, low, high) in enumerate(((strength, 0, 60), (delay, 80, 300)), 1):
+            label = ttk.Label(panel, width=14, style="CardHint.TLabel")
+            label.grid(row=row, column=0, sticky="w")
+            if row == 1:
+                mix_label = label
+            else:
+                time_label = label
+            scale = ttk.Scale(panel, from_=low, to=high, variable=var, state="disabled")
+            scale.grid(row=row, column=1, sticky="ew")
+            scales.append(scale)
+            var.trace_add("write", update)
+        update()
 
         # Volume and level card
         audio_card = ttk.Frame(outer, style="Panel.TFrame", padding=(self.px(14), self.px(11)))
@@ -1150,6 +1199,12 @@ class App:
             return
         if mode == self.mode:
             return
+        if getattr(self, "fx", None) is not None:
+            self.fx = None
+            self.sing.set(False)
+            self.fast_button.configure(state="disabled")
+            for scale in self.echo_scales:
+                scale.configure(state="disabled")
         self.mode = mode
         self._apply_device_selection()
         self._show_mode_state()
@@ -1999,6 +2054,25 @@ class App:
 
     # ── Audio ────────────────────────────────────────────────────────────────
 
+    def _wasapi_match(self, device):
+        # Follow the system default only for the Windows sound mapper.
+        name = device.get("name", "")
+        mapper = name.casefold().startswith(("microsoft 사운드 매퍼", "microsoft sound mapper"))
+        for host, api in enumerate(self.hostapis):
+            if api.get("name") != "Windows WASAPI":
+                continue
+            matches = []
+            for idx, item in enumerate(self._raw_devices or []):
+                if item.get("hostapi") != host or not item.get("max_output_channels"):
+                    continue
+                if mapper and idx == api.get("default_output_device"):
+                    return idx, item
+                if not mapper and name and item.get("name") == name:
+                    matches.append((idx, item))
+            if len(matches) == 1:
+                return matches[0]
+        return None
+
     def _open_output(self):
         """Open the output stream for the device selected in the current mode.
 
@@ -2019,11 +2093,31 @@ class App:
         if index is None:
             index = position
         try:
-            self.channels = min(2, device["max_output_channels"])
-            self.stream = sd.RawOutputStream(samplerate=RATE, blocksize=FRAMES,
-                device=index, channels=self.channels, dtype="int16", latency="low",
-                callback=self.callback)
-            self.stream.start()
+            fast = (self.mode == settings.MODE_SPEAKER and
+                    getattr(self, "fx", None) is not None and self.fast_monitor.get())
+            self.buffer.set_fast(fast)
+            block = FRAMES // 2 if fast else FRAMES
+            if getattr(self, "fx", None) is not None:
+                self.fx = Karaoke(block)
+            candidates = [(index, device)]
+            if fast:
+                preferred = self._wasapi_match(device)
+                if preferred is not None and preferred[0] != index:
+                    candidates.insert(0, preferred)
+            for output_index, output in candidates:
+                self.channels = min(2, output["max_output_channels"])
+                try:
+                    self.stream = sd.RawOutputStream(samplerate=RATE, blocksize=block,
+                        device=output_index, channels=self.channels, dtype="int16",
+                        latency="low", callback=self.callback)
+                    self.stream.start()
+                    break
+                except Exception:
+                    if self.stream is not None:
+                        self.stream.close()
+                        self.stream = None
+                    if output_index == index:
+                        raise
             self.audio_output_ok = True
             return True
         except Exception as error:
@@ -2066,7 +2160,20 @@ class App:
             self.events.put(("status", "출력 장치를 찾을 수 없습니다."))
 
     def callback(self, outdata, frames, time_info, status):
-        raw = self.buffer.pop()
+        if frames == FRAMES // 2:
+            use_plc = (self.buffer.wifi_stream and self.fx is not None and
+                       not self.muted and self.gain and self.receiver and self.receiver.client)
+            generation = self.buffer.generation
+            if getattr(self, "_plc_generation", None) != generation:
+                self._plc = Concealer()
+                self._plc_generation = generation
+            raw = self.buffer.pop_half(conceal=bool(use_plc))
+            if use_plc:
+                raw = self._plc.render(raw)
+            else:
+                self._plc.reset()
+        else:
+            raw = self.buffer.pop()
         # Detect whether real PCM data arrived: AudioBuffer.pop() returns
         # zero-bytes when no packet is queued.  A non-zero sample means the
         # phone sent audio; all-zeros could be silence or no-data, but we
@@ -2079,6 +2186,19 @@ class App:
             value = 0 if self.muted else max(-32768, min(32767, int(value * self.gain)))
             samples[i] = value
             peak = max(peak, abs(value))
+        fx = getattr(self, "fx", None)
+        if fx is not None and self.mode == settings.MODE_SPEAKER:
+            if self.muted or not has_client or not self.gain:
+                fx.reset()
+                samples = array.array("h", [0]) * len(samples)
+            else:
+                was_held = fx.hold
+                fx.process(samples, *self.echo_params)
+                if fx.hold and not was_held:
+                    self.guard_hits = getattr(self, "guard_hits", 0) + 1
+                if getattr(status, "output_underflow", False):
+                    self.output_gaps = getattr(self, "output_gaps", 0) + 1
+            peak = max(map(abs, samples))
         self.level = peak
         if self.channels == 2:
             stereo = array.array("h", [0]) * (len(samples) * 2)
@@ -2205,7 +2325,29 @@ class App:
 
     # ── Event pump ───────────────────────────────────────────────────────────
 
+    def _audio_diagnostics(self):
+        fx = getattr(self, "fx", None)
+        if fx is None or not self.receiver or not self.receiver.client:
+            self.last_diag = None
+            return
+        counters = (self.guard_hits, self.buffer.missing, self.buffer.discarded,
+                    self.output_gaps, fx.hold > 0, self.buffer.silent_count >= 5)
+        if counters == self.last_diag:
+            return
+        self.last_diag = counters
+        try:
+            path = settings.settings_dir() / "karaoke-events.log"
+            if path.exists() and path.stat().st_size > 512000:
+                path.replace(path.with_suffix(".old"))
+            with path.open("a", encoding="utf8") as log:
+                print(time.strftime("%Y-%m-%d %H:%M:%S"),
+                      "guard=%d missing=%d dropped=%d output_gap=%d held=%d silent=%d" % counters,
+                      file=log)
+        except OSError:
+            pass
+
     def tick(self):
+        self._audio_diagnostics()
         while not self.events.empty():
             kind, text = self.events.get()
             if kind == "addresses":

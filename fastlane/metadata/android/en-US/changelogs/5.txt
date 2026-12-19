@@ -1,0 +1,1 @@
+Send microphone audio in 10 ms blocks on Wi-Fi. USB tethering and ADB retain 20 ms blocks.

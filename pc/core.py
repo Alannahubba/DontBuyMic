@@ -37,6 +37,14 @@ class AudioBuffer:
 
     def __init__(self):
         self.lock = threading.Lock()
+        self.tail = None
+        self.partial = bytearray()
+        self.wifi_stream = False
+        self.short_reads = self.debt = 0
+        self.started = False
+        self.generation = 0
+        self.fast = False
+        self.missing = self.discarded = 0
         self.data = deque(maxlen=6)
         self.ready = False
         self.packets_received = 0
@@ -45,6 +53,10 @@ class AudioBuffer:
 
     def clear(self):
         with self.lock:
+            self.generation += 1
+            self.started = False
+            self.debt = 0
+            self.tail = None
             self.data.clear()
             self.ready = False
             self.packets_received = 0
@@ -54,22 +66,80 @@ class AudioBuffer:
     def put(self, packet):
         if len(packet) != PACKET_BYTES:
             raise ValueError("Invalid PCM frame")
-        is_silent = not any(packet)
         with self.lock:
-            self.data.append(packet)
-            self.packets_received += 1
-            self.last_packet_time = time.monotonic()
-            if is_silent:
-                self.silent_count += 1
-            else:
-                self.silent_count = 0
-            if len(self.data) >= 2:
-                self.ready = True
+            self._enqueue(packet)
+
+    def set_fast(self, enabled):
+        with self.lock:
+            if self.fast != enabled:
+                self.data.clear()
+                self.tail = None
+                self.ready = False
+                self.started = False
+                self.debt = 0
+                self.generation += 1
+                self.fast = enabled
+
+    def feed_pcm(self, chunk):
+        # Keep incomplete samples across TCP reads, including output restarts.
+        with self.lock:
+            # The Android Wi-Fi path writes 480 samples. Require a repeated
+            # half-frame cadence; USB and ADB write full 960-sample blocks.
+            if not self.wifi_stream:
+                self.short_reads = self.short_reads + 1 if len(chunk) == PACKET_BYTES // 2 else 0
+                self.wifi_stream = self.short_reads >= 3
+            self.partial.extend(chunk)
+            unit = PACKET_BYTES // 2 if self.fast else PACKET_BYTES
+            while len(self.partial) >= unit:
+                self._enqueue(bytes(self.partial[:unit]))
+                del self.partial[:unit]
+
+    def _enqueue(self, packet):
+        self.data.append(packet)
+        self.packets_received += 1
+        self.last_packet_time = time.monotonic()
+        self.silent_count = 0 if any(packet) else self.silent_count + 1
+        if self.fast:
+            while sum(map(len, self.data)) > 2 * PACKET_BYTES:
+                self.data.popleft()
+                self.discarded += 1
+                self.debt = max(0, self.debt - 1)
+        if self.fast or len(self.data) >= 2:
+            self.ready = True
+
+    def pop_half(self, conceal=False):
+        """Consume 10 ms at a time without waiting for a full packet on underrun."""
+        with self.lock:
+            if self.tail is not None:
+                block, self.tail = self.tail, None
+                return block
+            if not conceal:
+                self.debt = 0
+            # Only discard surplus audio. Never consume the sole live block
+            # repeatedly when the sender and playback clocks drift apart.
+            while self.debt and len(self.data) > 1:
+                self.data.popleft()
+                self.discarded += 1
+                self.debt -= 1
+            if not self.data:
+                self.ready = False
+                self.missing += 1
+                if conceal and self.started:
+                    self.debt = min(4, self.debt + 1)
+                    return None
+                return bytes(PACKET_BYTES // 2)
+            self.started = True
+            packet = self.data.popleft()
+            if len(packet) == PACKET_BYTES // 2:
+                return packet
+            self.tail = packet[PACKET_BYTES // 2:]
+            return packet[:PACKET_BYTES // 2]
 
     def pop(self):
         with self.lock:
             if not self.ready or not self.data:
                 self.ready = False
+                self.missing += 1
                 return bytes(PACKET_BYTES)
             return self.data.popleft()
 
@@ -131,13 +201,18 @@ class Receiver:
                         continue
                     conn.sendall(b"OK")
                     self.buffer.clear()
+                    self.buffer.partial.clear()
+                    self.buffer.short_reads = 0
+                    self.buffer.wifi_stream = False
                     self.connected = True
                     self.report(f"연결됨 · {address[0]}")
                     last_activity = time.monotonic()
                     inactivity_reported = False
                     while not self.stopping.is_set():
                         try:
-                            packet = read_exact(conn, PACKET_BYTES)
+                            packet = conn.recv(PACKET_BYTES)
+                            if not packet:
+                                raise EOFError
                         except socket.timeout:
                             now = time.monotonic()
                             if (not inactivity_reported
@@ -147,7 +222,7 @@ class Receiver:
                             continue
                         except (OSError, EOFError):
                             raise
-                        self.buffer.put(packet)
+                        self.buffer.feed_pcm(packet)
                         last_activity = time.monotonic()
                         inactivity_reported = False
                 except (OSError, EOFError):

@@ -13,3 +13,9 @@ The Windows download button opens a dialog. Opening GitHub sends a web request t
 자동 검색 시 PC 이름과 식별자, 주소와 연결 코드 등이 암호화 없이 로컬 네트워크에 전달됩니다. 음성도 암호화되지 않으므로 신뢰하는 네트워크에서만 사용하세요. 재연결을 위해 마지막으로 인증한 PC 정보와 코드를 앱의 로컬 설정에 저장합니다. 앱 저장공간 초기화 시 해당 설정이 삭제됩니다. 계정이나 별도의 음성 클라우드 서비스가 필요하지 않습니다.
 
 PC 다운로드 안내에서 GitHub 열기를 선택하면 브라우저를 통해 GitHub에 접속합니다. 주소 복사는 공개 URL만 클립보드에 넣습니다. 설치파일을 자동으로 다운로드하지 않습니다.
+
+## Windows karaoke diagnostics
+
+The PC stores timestamps, buffer and output counters, and silence and feedback flags in %LOCALAPPDATA%\DontBuyMic\karaoke-events.log. The file rotates at about 500 KiB with one backup. These logs contain no audio and stay on the PC.
+
+PC 노래방 진단 로그에는 시각, 버퍼와 출력 상태, 무음 및 하울링 억제 여부만 기록합니다. 음성은 저장하지 않으며 약 500KiB마다 이전 로그 한 개를 남깁니다.

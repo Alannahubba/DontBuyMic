@@ -297,7 +297,13 @@ class AutoStartTests(unittest.TestCase):
     def test_discovery_port_in_use_does_not_stop_the_receiver(self):
         """A busy Wi-Fi search port is reported, but TCP keeps listening."""
         blocker = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        blocker.bind(("0.0.0.0", 48766))
+        blocker.bind(("127.0.0.1", 0))
+        from functools import partial
+        from connect import DiscoveryServer
+        server = partial(DiscoveryServer, host="127.0.0.1", port=blocker.getsockname()[1])
+        factory = patch.object(dontbuymic, "DiscoveryServer", server)
+        factory.start()
+        self.addCleanup(factory.stop)
         try:
             root, app = self.make_app()
             pump(root)

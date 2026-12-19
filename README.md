@@ -2,6 +2,12 @@
 
 Android 휴대폰을 Windows PC의 마이크로 사용합니다. Wi-Fi 또는 USB 테더링으로 48 kHz 모노 음성을 보내고, PC에서 가상 마이크나 스피커로 출력합니다.
 
+## 노래방 모드
+
+PC에서 스피커 모드를 선택한 뒤 노래방 모드를 켜세요. 낮은 음량에서 시작하고 휴대폰은 스피커에서 멀리 두세요. 에코 강도와 반복 간격을 조절할 수 있습니다. 자동 하울링 억제는 일부 지속음을 잘못 감지할 수 있습니다.
+
+저지연 출력은 가능한 경우 같은 장치의 WASAPI 출력을 사용합니다. Wi-Fi에서 10ms 전송 패턴을 감지하면 짧은 수신 공백을 직전 음성으로 최대 20ms까지 보정합니다. 재생 속도를 바꾸거나 추가로 음성을 모아 두지 않습니다. 늦게 몰려온 음성은 오래된 블록부터 버립니다. 끊김이 잦으면 USB 테더링을 사용하거나 저지연 출력을 해제하세요.
+
 ## 설치
 
 [Windows PC 설치파일 받기](https://github.com/Alannahubba/DontBuyMic/releases/latest/download/DontBuyMic_Setup.exe) · [Android APK 받기](https://github.com/Alannahubba/DontBuyMic/releases/latest/download/DontBuyMic.apk)

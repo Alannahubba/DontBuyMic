@@ -1,11 +1,11 @@
-# DontBuyMic v0.2.2
+# DontBuyMic v0.2.3
 
-Android 앱 상단의 **Windows용 PC 프로그램 받기**에서 GitHub 릴리스 페이지를 열거나 주소를 복사할 수 있습니다. 기존 Android 사용자도 데이터를 지우지 않고 업데이트할 수 있습니다.
+Windows 0.2.3 · Android 0.2.3 (5)
 
-- **DontBuyMic.apk** — Android 8.0 이상, 버전 0.2.2 (4)
-- **DontBuyMic_Setup.exe** — Windows 10/11 x64용 0.2.1 설치파일입니다. PC 프로그램은 변경되지 않아 기존 사용자는 다시 설치할 필요가 없습니다.
-- **SHA256SUMS.txt** — 두 파일의 SHA-256 체크섬
+## 노래방 모드
 
-이 릴리스의 자체 코드는 [GPL-3.0-only](https://github.com/Alannahubba/DontBuyMic/blob/v0.2.2/LICENSE)로 배포합니다. [해당 소스 코드](https://github.com/Alannahubba/DontBuyMic/tree/v0.2.2) · [개인정보 안내](https://github.com/Alannahubba/DontBuyMic/blob/v0.2.2/PRIVACY.md)
+PC에서 스피커 모드를 선택한 뒤 노래방 모드를 켜세요. 낮은 음량에서 시작하고 휴대폰은 스피커에서 멀리 두세요. 에코 강도와 반복 간격을 조절할 수 있습니다. 자동 하울링 억제는 일부 지속음을 잘못 감지할 수 있습니다.
 
-Windows 설치파일은 코드 서명되지 않았습니다. 로컬 연결 코드와 음성이 암호화되지 않으므로 신뢰하는 네트워크에서만 사용하세요. 선택 사항인 VB-CABLE은 [VB-Audio](https://www.vb-cable.com/)의 도네이션웨어이며 별도 [이용 및 후원 조건](https://vb-audio.com/Services/licensing.htm)이 적용됩니다.
+저지연 출력은 가능한 경우 같은 장치의 WASAPI 출력을 사용합니다. Wi-Fi에서 10ms 전송 패턴을 감지하면 짧은 수신 공백을 직전 음성으로 최대 20ms까지 보정합니다. 재생 속도를 바꾸거나 추가로 음성을 모아 두지 않습니다. 늦게 몰려온 음성은 오래된 블록부터 버립니다. 끊김이 잦으면 USB 테더링을 사용하거나 저지연 출력을 해제하세요.
+
+Android는 Wi-Fi에서 10ms, USB 테더링과 ADB에서 20ms 단위로 음성을 보냅니다. Wi-Fi 저지연 기능을 사용하려면 두 앱을 함께 업데이트하세요.

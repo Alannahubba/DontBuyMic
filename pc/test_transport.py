@@ -70,5 +70,27 @@ class TransportTests(unittest.TestCase):
             self.buffer.put(b"invalid")
 
 
+    def test_first_wifi_block_without_second_write(self):
+        self.buffer.set_fast(True)
+        block = b"ab" * 480
+        with self.connect() as client:
+            self.assertEqual(read_exact(client, 2), b"OK")
+            client.sendall(block[:123])
+            client.sendall(block[123:])
+            self.wait_for(lambda: self.buffer.ready)
+            self.assertEqual(self.buffer.pop_half(), block)
+            client.sendall(block + b"cd" * 480)
+            self.wait_for(lambda: len(self.buffer.data) == 2)
+            self.assertEqual(self.buffer.pop_half(), block)
+            self.assertEqual(self.buffer.pop_half(), b"cd" * 480)
+
+    def test_normal_receiver_reassembles_wifi(self):
+        self.buffer.feed_pcm(b"x" * 960)
+        self.assertFalse(self.buffer.ready)
+        self.buffer.feed_pcm(b"y" * 960 + b"z" * 1920)
+        self.assertEqual(self.buffer.pop(), b"x" * 960 + b"y" * 960)
+        self.assertEqual(self.buffer.pop(), b"z" * 1920)
+
+
 if __name__ == "__main__":
     unittest.main()

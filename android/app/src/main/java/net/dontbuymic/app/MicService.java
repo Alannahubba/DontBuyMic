@@ -28,6 +28,28 @@ public class MicService extends Service {
     private PowerManager.WakeLock wakeLock;
     private ScheduledExecutorService watchdog;
     private volatile long lastWrite;
+    // Check the connected socket, not the default route: Wi-Fi may stay on
+    // while the stream itself goes over USB tethering or adb reverse.
+    private boolean usesWifi(Socket connection) {
+        InetAddress local = connection.getLocalAddress();
+        if (local.isLoopbackAddress()) return false;
+        try {
+            android.net.ConnectivityManager cm = getSystemService(android.net.ConnectivityManager.class);
+            for (android.net.Network network : cm.getAllNetworks()) {
+                android.net.NetworkCapabilities caps = cm.getNetworkCapabilities(network);
+                if (caps == null || !caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)) continue;
+                android.net.LinkProperties links = cm.getLinkProperties(network);
+                if (links == null) continue;
+                for (android.net.LinkAddress addr : links.getLinkAddresses()) {
+                    if (local.equals(addr.getAddress())) return true;
+                }
+            }
+        } catch (RuntimeException ignored) {
+            // Keep the original block size when route information is unavailable.
+        }
+        return false;
+    }
+
     private static final int RATE = 48000, SAMPLES = 960, PORT = 48765;
     // Retry backoff after a connection loss: 2, 5, 10, 30 seconds, then 30s
     // forever while the service stays in the foreground.
@@ -143,14 +165,16 @@ public class MicService extends Service {
                     if (recorder.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) throw new IllegalStateException("마이크 시작 실패");
                     status = "전송 준비 중…";
                     attempt = 0;
-                    short[] samples = new short[SAMPLES];
-                    ByteBuffer packet = ByteBuffer.allocate(SAMPLES * 2).order(ByteOrder.LITTLE_ENDIAN);
+                    final int blockSamples = usesWifi(connection) ? SAMPLES / 2 : SAMPLES;
+                    if (BuildConfig.DEBUG) android.util.Log.i("DBM-Diag", "PCM block samples=" + blockSamples);
+                    short[] samples = new short[blockSamples];
+                    ByteBuffer packet = ByteBuffer.allocate(blockSamples * 2).order(ByteOrder.LITTLE_ENDIAN);
                     int sent = 0;
                     while (active) {
                         phase = "마이크 읽기";
                         int count = 0;
-                        while (active && count < SAMPLES) {
-                            int read = recorder.read(samples, count, SAMPLES - count, AudioRecord.READ_BLOCKING);
+                        while (active && count < blockSamples) {
+                            int read = recorder.read(samples, count, blockSamples - count, AudioRecord.READ_BLOCKING);
                             if (read <= 0) throw new IOException("마이크 읽기 실패: " + read);
                             count += read;
                         }
@@ -169,7 +193,7 @@ public class MicService extends Service {
                             streaming = true;
                             status = "전송 중 · 48kHz 모노";
                         }
-                        if (++sent == 50 && BuildConfig.DEBUG) android.util.Log.i("DBM-Diag", "Sent 50 PCM packets (96000 bytes)");
+                        if (++sent == RATE / blockSamples && BuildConfig.DEBUG) android.util.Log.i("DBM-Diag", "Sent one second of PCM (96000 bytes)");
                     }
                 } catch (SecurityException | IllegalStateException error) {
                     if (!active) break;

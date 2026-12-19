@@ -19,7 +19,7 @@ try {
     if ((Get-AuthenticodeSignature "$stage/VBCABLE_Setup_x64.exe").Status -ne 'Valid') { throw 'Invalid vendor signature' }
     python -m unittest discover -s pc -p 'test_*.py'
     if ($LASTEXITCODE) { throw 'Regression test failed' }
-    python -m PyInstaller --noconfirm --onefile --windowed --name DontBuyMic --icon "$pwd\assets\DontBuyMic.ico" --distpath build/release-021 --workpath build/windows --specpath build --paths pc --add-data "$pwd\tools\adb;tools/adb" --add-data "$pwd\assets;assets" pc/dontbuymic.py
+    python -m PyInstaller --noconfirm --onefile --windowed --name DontBuyMic --icon "$pwd\assets\DontBuyMic.ico" --distpath build/release-023 --workpath build/windows --specpath build --paths pc --add-data "$pwd\tools\adb;tools/adb" --add-data "$pwd\assets;assets" pc/dontbuymic.py
     if ($LASTEXITCODE) { throw 'PyInstaller failed' }
     & $Compiler installer/DontBuyMic.iss
     if ($LASTEXITCODE) { throw 'Inno Setup failed' }
