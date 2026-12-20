@@ -21,3 +21,8 @@
 - Normal Wi-Fi and USB tethering regression checks are deferred because those paths were previously working and were not re-tested in this session.
 
 Existing Android app data is preserved by the in-place upgrade. The APK is a debug-signed build, not a Play Store release artifact.
+## Windows 0.2.6
+- Optional hidden tray startup when Windows auto-start is enabled.
+- Manual launch restores the existing window.
+- Includes current PC audio and regression fixes; Android remains 0.2.5 (versionCode 7).
+- All 259 PC regression tests passed on ALANCOM. EXE and installer compiled successfully; hidden launch and manual window restoration verified. Actual Windows sign-in and installed upgrade have not been retested.

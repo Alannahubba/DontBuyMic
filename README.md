@@ -47,3 +47,9 @@ python -m unittest discover -s pc -p 'test_*.py' -v
 ## License
 
 DontBuyMic's own code is licensed under GPL-3.0-only. Third-party components retain their respective licenses; see [LICENSE](LICENSE), [PRIVACY.md](PRIVACY.md), and the installer notices.
+
+## Windows 0.2.6
+- Optional hidden tray startup when Windows auto-start is enabled.
+- Manual launch restores the existing window.
+- Includes current PC audio and regression fixes; Android remains 0.2.5 (versionCode 7).
+- All 259 PC regression tests passed on ALANCOM. EXE and installer compiled successfully; hidden launch and manual window restoration verified. Actual Windows sign-in and installed upgrade have not been retested.

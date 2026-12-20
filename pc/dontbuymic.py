@@ -42,7 +42,7 @@ import sounddevice as sd
 import route_guard
 from karaoke import Karaoke
 
-VERSION = "0.2.5"
+VERSION = "0.2.6"
 from plc import Concealer
 from core import AudioBuffer, Receiver, RATE, FRAMES, PORT
 from connect import DiscoveryServer, connect_usb, terminate_adb, release_reverse
@@ -967,6 +967,9 @@ class App:
                   style="Hint.TLabel").pack(side="left")
         self.startup_button = ttk.Button(startup_row, command=self.toggle_startup)
         self.startup_button.pack(side="right")
+        self.startup_tray_var = tk.BooleanVar(value=False)
+        self.startup_tray_check = ttk.Checkbutton(self.tab_general, text="\ud2b8\ub808\uc774\uc5d0 \uc228\uaca8\uc9c4 \uc0c1\ud0dc\ub85c \uc2dc\uc791", variable=self.startup_tray_var, command=self.toggle_startup_tray)
+        self.startup_tray_check.pack(anchor="w", padx=12, pady=(0, 4))
         self.refresh_startup()
         version_row = ttk.Frame(self.tab_general)
         version_row.pack(fill="x", pady=(6, 0))
@@ -1713,6 +1716,8 @@ class App:
     def refresh_startup(self):
         try:
             self.startup_enabled = startup.is_enabled()
+            self.startup_tray_var.set(startup.is_minimized())
+            self.startup_tray_check.configure(state="normal" if self.startup_enabled else "disabled")
             self.startup_status.set("Windows 시작 시 자동 실행: 켜짐" if self.startup_enabled
                                     else "Windows 시작 시 자동 실행: 꺼짐")
             self.startup_button.configure(
@@ -1720,8 +1725,18 @@ class App:
                 state="normal")
         except OSError:
             self.startup_enabled = None
+            self.startup_tray_check.configure(state="disabled")
             self.startup_status.set("자동 실행 설정을 확인할 수 없습니다.")
             self.startup_button.configure(text="자동 실행 설정", state="disabled")
+
+    def toggle_startup_tray(self):
+        try:
+            if startup.is_enabled():
+                startup.set_enabled(True, self.startup_tray_var.get())
+        except OSError as error:
+            messagebox.showerror("DontBuyMic", str(error))
+        finally:
+            self.refresh_startup()
 
     def toggle_startup(self):
         try:
@@ -2653,14 +2668,20 @@ if __name__ == "__main__":
             # Another instance owns the ports and the microphone stream, so ask
             # it to restore its window (also when hidden in the tray) and leave
             # its streaming untouched.
-            request_window_open()
+            if startup.TRAY_ARG not in sys.argv[1:]:
+                request_window_open()
             sys.exit(0)
     except OSError as error:
         messagebox.showerror("DontBuyMic", f"중복 실행 확인에 실패했습니다.\n{error}")
         sys.exit(1)
     declare_dpi_awareness()
     root = tk.Tk()
+    hidden_start = startup.TRAY_ARG in sys.argv[1:]
+    if hidden_start:
+        root.withdraw()
     app = App(root, monitor=route_guard.Monitor())
+    if hidden_start and not app.tray.available:
+        root.deiconify()
     try:
         root.mainloop()
     finally:

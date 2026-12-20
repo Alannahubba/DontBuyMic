@@ -31,3 +31,9 @@ Executed on ALANCOM with Python 3.12:
 ## Scope note
 
 The focused regression suite above passed. The broader legacy test discovery was not used as a release gate because an older Tk/network lifecycle test (`test_audio_init.AudioFailureTests.test_close_releases_everything_after_audio_failure`) stalled in this environment. No source changes were made to that test or its lifecycle path as part of this release.
+
+## Windows 0.2.6
+- Optional hidden tray startup when Windows auto-start is enabled.
+- Manual launch restores the existing window.
+- Includes current PC audio and regression fixes; Android remains 0.2.5 (versionCode 7).
+- All 259 PC regression tests passed on ALANCOM. EXE and installer compiled successfully; hidden launch and manual window restoration verified. Actual Windows sign-in and installed upgrade have not been retested.
