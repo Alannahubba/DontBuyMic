@@ -42,7 +42,7 @@ import sounddevice as sd
 import route_guard
 from karaoke import Karaoke
 
-VERSION = "0.2.6"
+VERSION = "0.2.8"
 from plc import Concealer
 from core import AudioBuffer, Receiver, RATE, FRAMES, PORT
 from connect import DiscoveryServer, connect_usb, terminate_adb, release_reverse
@@ -55,21 +55,21 @@ from tray import TrayIcon
 
 
 # ─── Design tokens ───────────────────────────────────────────────────────────
-BG = "#F5F7FB"
+BG = "#F2F5FA"
 CARD = "#FFFFFF"
 CARD_BORDER = "#E3E6EB"
-TEXT = "#17243B"
+TEXT = "#14243B"
 TEXT_SECONDARY = "#5A6472"
-TEXT_MUTED = "#667085"
-ACCENT = "#2563EB"
+TEXT_MUTED = "#53657D"
+ACCENT = "#245EE8"
 ACCENT_HOVER = "#1D4ED8"
 SUCCESS = "#15803D"
 SUCCESS_HOVER = "#166534"
 SUCCESS_LIGHT = "#ECFDF5"
 WARNING = "#B45309"
 WARNING_LIGHT = "#FFFBEB"
-DANGER = "#DC2626"
-DANGER_HOVER = "#B91C1C"
+DANGER = "#B91C39"
+DANGER_HOVER = "#92142C"
 DANGER_LIGHT = "#FEF2F2"
 IDLE = "#9CA3AF"
 SECONDARY_BG = "#F1F3F6"
@@ -508,6 +508,55 @@ class ModernButton(tk.Canvas):
         return self._enabled
 
 
+class MicActionButton(ModernButton):
+    """Prominent app action, with the same microphone/stop cues as Android."""
+
+    def __init__(self, parent, text, command, *, stop=False, size=116):
+        self.stop_symbol = stop
+        super().__init__(parent, text, command=command,
+                         variant="danger" if stop else "primary",
+                         background=CARD, width=size, height=size)
+        self.tk.call(self._w, "configure", "-takefocus", "1")
+        self.bind("<FocusIn>", lambda event: self._draw())
+        self.bind("<FocusOut>", lambda event: self._draw())
+        self.bind("<space>", self._keyboard_invoke)
+        self.bind("<Return>", self._keyboard_invoke)
+
+    def _keyboard_invoke(self, _event):
+        self.invoke()
+        return "break"
+
+    def _draw(self):
+        self.delete("all")
+        w, h = self.winfo_width(), self.winfo_height()
+        if min(w, h) < 20:
+            return
+        fill, ink = self._palette()
+        d = min(w, h)
+        cx, cy = w / 2, h / 2
+        if self._enabled and self.focus_get() == self:
+            r = d * .489
+            self.create_oval(cx-r, cy-r, cx+r, cy+r, outline=ACCENT, width=max(1, d*.016))
+        r = d * .453
+        self.create_oval(cx-r, cy-r, cx+r, cy+r, fill=fill, outline="")
+        y = cy - d * .108
+        line = max(2, round(d * .024))
+        if self.stop_symbol:
+            a = d * .086
+            self.create_rectangle(cx-a, y-a, cx+a, y+a, fill=ink, outline="")
+        else:
+            a, b = d * .048, d * .102
+            self.create_oval(cx-a, y-b, cx+a, y+b, outline=ink, width=line)
+            arc = d * .100
+            self.create_arc(cx-arc, y-d*.062, cx+arc, y+d*.175, start=180,
+                            extent=180, style="arc", outline=ink, width=line)
+            self.create_line(cx-arc, y+d*.014, cx-arc, y+d*.053, fill=ink, width=line, capstyle="round")
+            self.create_line(cx+arc, y+d*.014, cx+arc, y+d*.053, fill=ink, width=line, capstyle="round")
+            self.create_line(cx, y+d*.175, cx, y+d*.224, fill=ink, width=line, capstyle="round")
+            self.create_line(cx-d*.047, y+d*.224, cx+d*.047, y+d*.224, fill=ink, width=line, capstyle="round")
+        self.create_text(cx, cy+d*.229, text=self._text, fill=ink, font=font(10, "bold"))
+
+
 class ModeToggle(tk.Frame):
     """Two-segment control that switches between the output modes.
 
@@ -711,7 +760,7 @@ class App:
                 distance = ((x - r) ** 2 + (y - r) ** 2) ** 0.5
                 blend = min(1, max(0, distance - r + 1))
                 corners.append("#%02x%02x%02x" % tuple(
-                    round(255 + (v - 255) * blend) for v in (245, 247, 251)))
+                    round(255 + (v - 255) * blend) for v in (242, 245, 250)))
             for line in (y, side - 1 - y):
                 tile.put([corners], to=(0, line))
                 tile.put([corners[::-1]], to=(side - r, line))
@@ -778,6 +827,8 @@ class App:
         for label in self.wrapped_labels:
             # Warning labels are nested inside two padded cards.
             target = max(1, width - self.px(52))
+            if label is self.status_label:
+                target = max(self.px(100), width - self.px(190))
             if label in (getattr(self, "mode_warning_label", None),
                          getattr(self, "speaker_warning_label", None)):
                 target = max(1, width - self.px(74))
@@ -841,7 +892,8 @@ class App:
         try:
             work_x, work_y, work_w, work_h = work_area(self.root)
             pad = self.outer.winfo_x() * 2
-            min_w = int(420 * self.scale)
+            max_w = max(1, work_w - 24)
+            min_w = min(self.px(420), max_w)
             # Wrapping changes the requested width and the requested height
             # at the same time, so iterate to a fixed point instead of
             # trusting a single measurement (a stale measurement leaves a
@@ -874,7 +926,9 @@ class App:
                             max(1, work_w - 24))
                 height = max(self.outer.winfo_reqheight() + pad, self.px(560))
                 height = min(height, max(1, work_h - 24))
-            width = min(width, max(1, work_w - 24))
+            # Tk may briefly report its 200 px default before Windows maps
+            # the requested geometry; it is never a usable saved width.
+            width = max(min_w, min(width, max_w))
             height = min(height, max(1, work_h - 24))
             self._apply_wraplength(max(self.px(240), width - self.px(6)))
             self.root.update_idletasks()
@@ -900,8 +954,7 @@ class App:
             # the window manager reports now, so a manual resize is still brought
             # back to the fitted size by the next call; the first placement, the
             # chosen position, the work-area clamp and the DPI scale are unchanged.
-            self._apply_root_minsize(min(int(400 * self.scale), width),
-                                     min(int(460 * self.scale), height))
+            self._apply_root_minsize(min_w, min(self.px(460), height))
             self._apply_root_geometry(width, height, x, y)
             self._update_scrollbar()
         finally:
@@ -947,12 +1000,16 @@ class App:
         self.root.bind("<Button-5>", self._on_mouse_wheel)
         self.root.bind("<Configure>", self._on_window_configure)
 
-        # Header: the product title lives in the window title bar only.
+        # Match the phone app: one prominent action; configuration stays secondary.
         header = ttk.Frame(outer)
-        header.pack(fill="x", pady=(0, 10))
-        ttk.Label(header, text="휴대폰 마이크 → PC",
-                  style="Subtitle.TLabel", font=font(10, "bold"), foreground=TEXT).pack(side="left")
-        ttk.Label(header, text="Wi-Fi  ·  USB 테더링", style="Hint.TLabel").pack(side="right")
+        header.pack(fill="x", pady=(0, self.px(10)))
+        title_stack = ttk.Frame(header)
+        title_stack.pack(side="left", fill="x", expand=True)
+        ttk.Label(title_stack, text="DontBuyMic", style="Title.TLabel").pack(anchor="w")
+        ttk.Label(title_stack, text="휴대폰을 PC 마이크로", style="Hint.TLabel").pack(anchor="w")
+        self.advanced_toggle = ttk.Button(header, text="고급 설정 보기", style="Settings.TButton",
+                                          command=self.toggle_advanced)
+        self.advanced_toggle.pack(side="right", anchor="n", padx=(self.px(6), 0))
 
         # Advanced panel: a single non-modal window of its own, created hidden,
         # so opening it never resizes or moves the primary window.  Autostart and
@@ -977,32 +1034,49 @@ class App:
                                        style="Hint.TLabel", anchor="e")
         self.version_label.pack(side="right")
 
-        # Top connection status card: shows the actual state only.  The USB
-        # tethering detail stays hidden until a tethering address is live.
-        status_card = ttk.Frame(outer, style="Panel.TFrame", padding=(self.px(14), self.px(11)))
-        status_card.pack(fill="x", pady=(0, 14))
-        status_row = ttk.Frame(status_card, style="Surface.TFrame")
-        status_row.pack(fill="x")
-        self.status_dot = StatusDot(status_row, CARD, size=self.px(12))
-        self.status_dot.pack(side="left", padx=(0, self.px(9)))
+        # One compact live card with the primary action and actual connection data.
+        hero = ttk.Frame(outer, style="Panel.TFrame", padding=(self.px(14), self.px(12)))
+        hero.pack(fill="x", pady=(0, self.px(10)))
+        live_row = ttk.Frame(hero, style="Surface.TFrame")
+        live_row.pack(fill="x")
+        controls = ttk.Frame(live_row, style="Surface.TFrame")
+        controls.pack(side="left", anchor="n", padx=(0, self.px(12)))
+        self.start_button = MicActionButton(controls, "수신 시작", self.start, size=self.px(112))
+        self.stop_button = MicActionButton(controls, "수신 중지", self.stop, stop=True, size=self.px(112))
+
+        metrics = self.hero_metrics = ttk.Frame(live_row, style="Surface.TFrame")
+        metrics.pack(side="left", fill="both", expand=True, pady=(self.px(2), 0))
+        ttk.Label(metrics, text="PC 수신", style="Section.TLabel").pack(anchor="w")
+        status_row = ttk.Frame(metrics, style="Surface.TFrame")
+        status_row.pack(fill="x", pady=(self.px(4), self.px(9)))
+        self.status_dot = StatusDot(status_row, CARD, size=self.px(10))
+        self.status_dot.pack(side="left", padx=(0, self.px(7)))
         self.status = tk.StringVar(value="자동 수신 시작 중…")
-        self.status_label = ttk.Label(status_row, textvariable=self.status,
-                                      style="Status.TLabel")
+        self.status_label = ttk.Label(status_row, textvariable=self.status, style="Status.TLabel")
         self.status_label.pack(side="left", fill="x", expand=True)
         self.wrapped_labels = [self.status_label]
 
-        # Packet receive tracking (visible while a client is connected).
-        self.packet_status = ttk.Label(status_card, text="", style="CardHint.TLabel")
-        self.wrapped_labels.append(self.packet_status)
+        level_row = ttk.Frame(metrics, style="Surface.TFrame")
+        level_row.pack(fill="x")
+        ttk.Label(level_row, text="입력 레벨", style="CardHint.TLabel").pack(side="left")
+        self.level_value = tk.StringVar(value="—")
+        ttk.Label(level_row, textvariable=self.level_value, style="CardHint.TLabel",
+                  font=mono(9)).pack(side="right")
+        self.meter = LevelMeter(metrics, height=self.px(11))
+        self.meter.pack(fill="x", pady=(self.px(3), self.px(2)))
 
-        # Compact tether status line: revealed only while tethering is active.
-        self.tether_status = ttk.Label(status_card, text="", style="CardHint.TLabel")
+        self.mute_button = ModernButton(metrics, text="음소거", command=self.toggle_mute,
+                                        variant="secondary", background=CARD,
+                                        width=self.px(92), height=self.px(30))
+        self.packet_status = ttk.Label(hero, text="", style="CardHint.TLabel")
+        self.tether_status = ttk.Label(hero, text="", style="CardHint.TLabel")
         self._tether_shown = False
-        self.wrapped_labels.append(self.tether_status)
+        self.wrapped_labels.extend((self.packet_status, self.tether_status))
+        self._update_transport()
 
         # Output mode card
         mode_card = ttk.Frame(outer, style="Panel.TFrame", padding=(self.px(14), self.px(11)))
-        mode_card.pack(fill="x", pady=(0, 12))
+        mode_card.pack(fill="x", pady=(0, self.px(10)))
         mode_heading = ttk.Frame(mode_card, style="Surface.TFrame")
         mode_heading.pack(fill="x")
         ttk.Label(mode_heading, text="PC 출력 방식", style="Section.TLabel").pack(side="left")
@@ -1013,7 +1087,7 @@ class App:
             command=self.set_mode, background=CARD,
             width=self.px(300), height=self.px(34))
         self.mode_toggle.set(self.mode)
-        self.mode_toggle.pack(fill="x", pady=(8, 8))
+        self.mode_toggle.pack(fill="x", pady=(self.px(5), self.px(3)))
         self.mode_description = ttk.Label(mode_card, text="", style="CardHint.TLabel",
                                           justify="left")
         self.mode_description.pack(anchor="w")
@@ -1022,7 +1096,7 @@ class App:
         # Selected device, shown read-only here.  Changing it is in advanced
         # settings, so the main card stays short.
         device_row = ttk.Frame(mode_card, style="Surface.TFrame")
-        device_row.pack(fill="x", pady=(10, 0))
+        device_row.pack(fill="x", pady=(self.px(4), 0))
         ttk.Label(device_row, text="출력 장치", style="CardHint.TLabel").pack(side="left")
         self.device_name = tk.StringVar(value="확인 중…")
         self.device_label = ttk.Label(device_row, textvariable=self.device_name,
@@ -1062,7 +1136,18 @@ class App:
         self.speaker_warning_label.pack(anchor="w")
         self.wrapped_labels.append(self.speaker_warning_label)
         panel = ttk.Frame(self.speaker_warning, style="WarnCard.TFrame")
-        panel.pack(fill="x", pady=(6, 0))
+        # Keep the feedback warning visible; effects need only one optional disclosure.
+        def toggle_effects():
+            if panel.winfo_manager():
+                panel.pack_forget()
+                effects_toggle.configure(text="노래방 설정 보기")
+            else:
+                panel.pack(fill="x", pady=(self.px(5), 0))
+                effects_toggle.configure(text="노래방 설정 접기")
+            self._sync_scroll_region()
+            self._schedule_refit()
+        effects_toggle = ttk.Button(self.speaker_warning, text="노래방 설정 보기", command=toggle_effects)
+        effects_toggle.pack(anchor="w", pady=(self.px(4), 0))
         self.sing = tk.BooleanVar(value=False)
         strength = tk.DoubleVar(value=25)
         delay = tk.DoubleVar(value=180)
@@ -1106,7 +1191,7 @@ class App:
 
         # Volume and level card
         audio_card = ttk.Frame(outer, style="Panel.TFrame", padding=(self.px(14), self.px(11)))
-        audio_card.pack(fill="x", pady=(0, 14))
+        audio_card.pack(fill="x", pady=(0, self.px(4)))
         volume_row = ttk.Frame(audio_card, style="Surface.TFrame")
         volume_row.pack(fill="x")
         ttk.Label(volume_row, text="마이크 음량", style="Section.TLabel").pack(side="left")
@@ -1121,33 +1206,6 @@ class App:
         # The 0 % / 100 % / 200 % ticks are drawn by the slider itself so they
         # sit exactly on the track ends and its midpoint.
 
-        level_row = ttk.Frame(audio_card, style="Surface.TFrame")
-        level_row.pack(fill="x", pady=(12, 4))
-        ttk.Label(level_row, text="입력 레벨", style="Section.TLabel").pack(side="left")
-        self.level_value = tk.StringVar(value="—")
-        ttk.Label(level_row, textvariable=self.level_value,
-                  style="CardHint.TLabel", font=mono(9)).pack(side="right")
-        self.meter = LevelMeter(audio_card, height=self.px(12))
-        self.meter.pack(fill="x")
-
-        # Transport controls
-        controls = ttk.Frame(outer)
-        controls.pack(fill="x", pady=(4, 14))
-        self.start_button = ModernButton(controls, text="수신 시작", command=self.start,
-                                         variant="success", background=BG,
-                                         width=self.px(120), height=self.px(38))
-        self.start_button.pack(side="left", fill="x", expand=True)
-        self.stop_button = ModernButton(controls, text="수신 중지", command=self.stop,
-                                        variant="danger", background=BG,
-                                        width=self.px(120), height=self.px(38))
-        
-        self.mute_button = ModernButton(controls, text="음소거", command=self.toggle_mute,
-                                        variant="secondary", background=BG,
-                                        width=self.px(120), height=self.px(38))
-        self.mute_button.pack(side="left", fill="x", expand=True, padx=(self.px(12), 0))
-        self.mute_button._outlined = True
-        self._update_transport()
-
         # Guidance (moved into the advanced panel to keep the main window short):
         # it belongs to the General tab, and is created with that tab as parent.
         self.help_label = ttk.Label(self.tab_general, text="자동 수신 중 · 휴대폰에서 PC 자동 찾기 또는 USB 테더링 연결\n"
@@ -1156,13 +1214,6 @@ class App:
         self.help_label.pack(anchor="w", pady=(0, 14))
         outer.bind("<Configure>", self._wrap_text)
         self._sync_scroll_region()
-
-        # Advanced settings: USB connection tools, manual device selection,
-        # device refresh and manual connection details.  Collapsed by default
-        # to keep the window short on small screens.
-        self.advanced_toggle = ttk.Button(outer, text="고급 설정 보기", style="Settings.TButton",
-                                          command=self.toggle_advanced)
-        self.advanced_toggle.pack(anchor="center")
 
         usb_card = ttk.Frame(self.tab_usb, style="Card.TFrame", padding=self.px(12))
         usb_card.pack(fill="x", pady=(4, 6))
@@ -1278,11 +1329,9 @@ class App:
         """Refresh the mode description, the device line and the warning box."""
         has_device = self.device_position is not None
         if self.mode == settings.MODE_PC_MIC:
-            description = ("휴대폰 음성을 VB-CABLE로 보냅니다. 디스코드나 OBS에서 "
-                           "CABLE Output을 마이크로 선택하세요.")
+            description = "디스코드·OBS에서 마이크를 CABLE Output으로 선택하세요."
         else:
-            description = ("휴대폰 마이크 소리를 스피커나 이어폰으로 "
-                           "바로 듣습니다.")
+            description = "휴대폰 마이크 소리를 이 PC의 스피커·이어폰으로 재생합니다."
         self.mode_description.configure(text=description)
 
         if has_device:
@@ -1684,13 +1733,15 @@ class App:
         widget = getattr(event, "widget", None)
         if widget is not None and str(widget) != str(self.root):
             return
-        if self._adjusting:
+        if self._adjusting or getattr(self, "_fitting", False):
             return
         self._adjusting = True
         try:
             self._sync_scroll_region()
             work_x, work_y, work_w, work_h = work_area(self.root)
-            width = min(self.root.winfo_width(), work_w - 24)
+            usable = max(1, work_w - 24)
+            minimum = min(self.px(420), usable)
+            width = max(minimum, min(self.root.winfo_width(), usable))
             height = min(self.root.winfo_height(), work_h - 24)
             x = clamp_to_work_area(work_x, work_w, width, self.root.winfo_x())
             y = clamp_to_work_area(work_y, work_h, height, self.root.winfo_y())
@@ -2446,20 +2497,17 @@ class App:
                                    variant="warning" if self.muted else "secondary")
 
     def _update_transport(self):
-        """Show a single state-dependent start/stop button.
-
-        While receiving, only the stop action is offered (red); otherwise only
-        the start action (green) is shown, so the control row never displays
-        two mutually exclusive buttons at the same time.
-        """
+        """Toggle the same primary slot between Start and Stop."""
+        focused = self.root.focus_get()
         self.start_button.pack_forget()
         self.stop_button.pack_forget()
         self.mute_button.pack_forget()
+        target = self.stop_button if self.receiving else self.start_button
+        target.pack(anchor="center")
         if self.receiving:
-            self.stop_button.pack(side="left", fill="x", expand=True)
-        else:
-            self.start_button.pack(side="left", fill="x", expand=True)
-        self.mute_button.pack(side="left", fill="x", expand=True, padx=(self.px(12), 0))
+            self.mute_button.pack(anchor="w", pady=(self.px(3), 0))
+        if focused in (self.start_button, self.stop_button, self.mute_button):
+            target.focus_set()
 
     # ── Event pump ───────────────────────────────────────────────────────────
 

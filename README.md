@@ -4,7 +4,7 @@ Turn an Android phone into a Windows PC microphone, or send PC audio to the phon
 
 ## Latest release
 
-- **Windows receiver and installer: v0.2.6**
+- **Windows receiver and installer: v0.2.8**
 - **Android app: v0.2.7 (Bluetooth megaphone and simplified controls)**
 
 Downloads:
