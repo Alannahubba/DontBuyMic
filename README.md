@@ -5,11 +5,11 @@ Turn an Android phone into a Windows PC microphone, or send PC audio to the phon
 ## Latest release
 
 - **Windows receiver and installer: v0.2.6**
-- **Android app: v0.2.5 (Wi-Fi/phone-hotspot discovery update)**
+- **Android app: v0.2.7 (Bluetooth megaphone and simplified controls)**
 
 Downloads:
 - [Windows installer](https://github.com/Alannahubba/DontBuyMic/releases/latest/download/DontBuyMic_Setup.exe)
-- [Android APK](https://github.com/Alannahubba/DontBuyMic/releases/latest/download/DontBuyMic.apk)
+- [Android APK](https://github.com/Alannahubba/DontBuyMic/releases/download/v0.2.7-android/DontBuyMic.apk)
 - [All releases](https://github.com/Alannahubba/DontBuyMic/releases)
 
 ## Connection
