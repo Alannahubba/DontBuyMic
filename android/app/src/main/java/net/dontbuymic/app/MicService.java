@@ -73,31 +73,46 @@ public class MicService extends Service {
             .addAction(new Notification.Action.Builder(null, "중지", stop).build()).build();
         if (Build.VERSION.SDK_INT >= 30) startForeground(1, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
         else startForeground(1, notification);
-        active = running = true;
-        muted = false;
-        rejected = false;
-        PowerManager power = getSystemService(PowerManager.class);
-        wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "DontBuyMic:stream");
-        wakeLock.acquire();
-        // SO_TIMEOUT applies to reads only. Close a stalled write from another thread.
-        watchdog = Executors.newSingleThreadScheduledExecutor();
-        watchdog.scheduleWithFixedDelay(() -> {
-            // A completed write resets lastWrite to zero. Never subtract a second
-            // volatile read from the clock or close a replacement connection.
-            Socket observed = socket;
-            long started = lastWrite;
-            if (observed == null || started == 0 || !active) return;
-            long elapsed = SystemClock.elapsedRealtime() - started;
-            if (elapsed > 4000 && socket == observed && lastWrite == started) {
-                if (BuildConfig.DEBUG) android.util.Log.w("DBM-Diag", "Stalled PCM write " + elapsed + " ms");
-                try { observed.close(); } catch (IOException ignored) {}
-            }
-        }, 1, 1, TimeUnit.SECONDS);
-        String host = intent.getStringExtra("host"), code = intent.getStringExtra("code");
-        String pcName = intent.getStringExtra("pcName");
-        String pcInstance = intent.getStringExtra("pcInstance");
-        worker = new Thread(() -> transmit(host, code, pcName, pcInstance), "DontBuyMic-audio");
-        worker.start();
+        MicrophoneSession owner = MicrophoneSession.acquire(MicrophoneSession.Mode.PC);
+        if (owner == null) {
+            status = "다른 마이크 기능을 정지한 뒤 PC에 연결해 주세요.";
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        try {
+            active = running = true;
+            muted = false;
+            rejected = false;
+            PowerManager power = getSystemService(PowerManager.class);
+            wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "DontBuyMic:stream");
+            wakeLock.acquire();
+            // SO_TIMEOUT applies to reads only. Close a stalled write from another thread.
+            watchdog = Executors.newSingleThreadScheduledExecutor();
+            watchdog.scheduleWithFixedDelay(() -> {
+                // A completed write resets lastWrite to zero. Never subtract a second
+                // volatile read from the clock or close a replacement connection.
+                Socket observed = socket;
+                long started = lastWrite;
+                if (observed == null || started == 0 || !active) return;
+                long elapsed = SystemClock.elapsedRealtime() - started;
+                if (elapsed > 4000 && socket == observed && lastWrite == started) {
+                    if (BuildConfig.DEBUG) android.util.Log.w("DBM-Diag", "Stalled PCM write " + elapsed + " ms");
+                    try { observed.close(); } catch (IOException ignored) {}
+                }
+            }, 1, 1, TimeUnit.SECONDS);
+            String host = intent.getStringExtra("host"), code = intent.getStringExtra("code");
+            String pcName = intent.getStringExtra("pcName");
+            String pcInstance = intent.getStringExtra("pcInstance");
+            worker = new Thread(() -> {
+                try { transmit(host, code, pcName, pcInstance); }
+                finally { owner.release(); }
+            }, "DontBuyMic-audio");
+            worker.start();
+        } catch (RuntimeException ex) {
+            owner.release();
+            status = "PC 마이크 전송을 시작하지 못했습니다.";
+            stopSelf();
+        }
         return START_NOT_STICKY;
     }
 

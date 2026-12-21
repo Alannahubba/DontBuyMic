@@ -1,0 +1,1 @@
+Added a direct Bluetooth megaphone using the phone microphone, with screen-off support and a Stop action in the notification. Simplified the PC connection and megaphone screens with a large microphone control and secondary connection options.

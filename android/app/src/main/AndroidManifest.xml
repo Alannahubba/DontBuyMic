@@ -4,6 +4,7 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <application android:label="DontBuyMic" android:theme="@android:style/Theme.Material.Light.NoActionBar" android:allowBackup="false" android:icon="@drawable/dontbuymic" android:supportsRtl="true">
@@ -14,7 +15,9 @@
             </intent-filter>
         </activity>
         <activity android:name=".UsbConnectActivity" android:exported="true" android:permission="android.permission.DUMP" android:launchMode="singleTop" />
+        <activity android:name=".MegaphoneActivity" android:exported="false" />
+        <service android:name=".MegaphoneService" android:exported="false"
+            android:foregroundServiceType="microphone|mediaPlayback" android:stopWithTask="true" />
         <service android:name=".MicService" android:exported="false" android:foregroundServiceType="microphone" />
     </application>
 </manifest>
-

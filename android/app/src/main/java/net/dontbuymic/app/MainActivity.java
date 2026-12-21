@@ -14,6 +14,7 @@ import android.os.Handler;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
+import android.view.WindowInsets;
 import android.widget.*;
 import java.net.*;
 import java.util.*;
@@ -23,12 +24,13 @@ import org.json.JSONObject;
 public class MainActivity extends Activity {
     private EditText host, code;
     private TextView status, pcNameLabel, pcAddressLabel;
-    private Button primaryButton, mute;
-    private LinearLayout advancedSection, manualSection, introSection, connectionCard;
+    private MicControlButton primaryButton;
+    private Button mute, speakerMode;
+    private LinearLayout advancedSection, manualSection, connectionCard;
     private Button advancedToggle;
     private boolean resumed, scanning, pendingUsb, choosing;
     private String pendingName, pendingInstance;
-    private boolean uiConnected, uiMuted;
+    private boolean uiMuted;
     private int requestId;
     private boolean starting;
     /** Set when the user explicitly stops the service; auto-reconnect must not override this. */
@@ -40,24 +42,26 @@ public class MainActivity extends Activity {
     private final Runnable refresh = new Runnable() {
         @Override public void run() {
             String shown = MicService.status;
-            if (!scanning) status.setText(shown);
+            if (!scanning && !android.text.TextUtils.equals(status.getText(), shown)) status.setText(shown);
             // Green while actually transmitting, gray otherwise.
             status.setTextColor(MicService.streaming && !scanning ? Color.rgb(21, 128, 61)
                                                    : Color.rgb(90, 100, 114));
             boolean connected = MicService.running;
-            primaryButton.setText(connected ? "전송 중지" : "연결 시작");
-            if (connected != uiConnected) {
-                uiConnected = connected;
-                roundButton(primaryButton, connected ? Color.rgb(220, 38, 38) : Color.rgb(37, 99, 235));
-            }
+            boolean busy = scanning || starting || choosing;
+            primaryButton.setPresentation(connected ? "전송 중지" : busy ? "찾는 중" : "연결 시작", connected);
+            primaryButton.setEnabled(connected || !busy);
+            mute.setVisibility(connected ? View.VISIBLE : View.GONE);
+            String speakerLabel = MegaphoneService.isActive() ? "블루투스 확성기 · 작동 중" : "블루투스 확성기";
+            if (!android.text.TextUtils.equals(speakerMode.getText(), speakerLabel)) speakerMode.setText(speakerLabel);
             mute.setText(MicService.muted ? "음소거 해제" : "음소거");
             if (MicService.muted != uiMuted) {
                 uiMuted = MicService.muted;
-                roundButton(mute, MicService.muted ? Color.rgb(180, 83, 9) : Color.rgb(100, 116, 139));
+                mute.setTextColor(MicService.muted ? 0xff9a451a : MicControlButton.INK);
             }
             String savedName = prefs().getString("pcName", "");
             boolean hasName = connected && savedName != null && !savedName.isEmpty();
-            if (hasName) pcNameLabel.setText(savedName);
+            if (hasName && !android.text.TextUtils.equals(pcNameLabel.getText(), savedName)) pcNameLabel.setText(savedName);
+            pcNameLabel.setVisibility(hasName ? View.VISIBLE : View.GONE);
             String address = MicService.targetHost;
             pcNameLabel.setTextColor(MicService.streaming ? Color.rgb(21, 128, 61) : Color.rgb(90, 100, 114));
             if (MicService.streaming && !host.hasFocus() && !code.hasFocus()
@@ -66,9 +70,10 @@ public class MainActivity extends Activity {
                 code.setText(prefs().getString("code", ""));
             }
             boolean hasAddress = connected && !address.isEmpty();
-            if (hasAddress) pcAddressLabel.setText(address);
+            if (hasAddress && !android.text.TextUtils.equals(pcAddressLabel.getText(), address)) pcAddressLabel.setText(address);
+            pcAddressLabel.setVisibility(hasAddress ? View.VISIBLE : View.GONE);
             connectionCard.setVisibility((hasName || hasAddress) ? View.VISIBLE : View.GONE);
-            introSection.setVisibility(connected ? View.GONE : View.VISIBLE);
+
             handler.postDelayed(this, 500);
         }
     };
@@ -76,80 +81,51 @@ public class MainActivity extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         migrateLegacyPreferences();
-        final float density = getResources().getDisplayMetrics().density;
-        final int bgColor = Color.rgb(247, 249, 252);
-
+        int pad = dp(20);
         ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setBackgroundColor(MicControlButton.BACKGROUND);
         LinearLayout layout = new LinearLayout(this);
         layout.setOrientation(LinearLayout.VERTICAL);
-        int pad = (int)(20 * density);
         layout.setPadding(pad, pad, pad, pad);
-        layout.setBackgroundColor(bgColor);
-        // Unify the whole screen (including the area below short content)
-        // with the app background instead of leaving a white strip.
-        scroll.setBackgroundColor(bgColor);
+        layout.setFocusableInTouchMode(true);
         scroll.addView(layout);
         setContentView(scroll);
+        layout.requestFocus();
 
-        // Light status bar with dark icons for contrast, plus safe-area insets.
-        getWindow().setStatusBarColor(bgColor);
-        if (Build.VERSION.SDK_INT >= 23) {
-            getWindow().getDecorView().setSystemUiVisibility(
-                    getWindow().getDecorView().getSystemUiVisibility()
-                            | View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
-        }
+        getWindow().setStatusBarColor(MicControlButton.BACKGROUND);
+        getWindow().setNavigationBarColor(MicControlButton.BACKGROUND);
+        getWindow().getDecorView().setSystemUiVisibility(
+                View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
         layout.setOnApplyWindowInsetsListener((v, insets) -> {
-            v.setPadding(pad, pad + insets.getSystemWindowInsetTop(),
-                    pad, pad + insets.getSystemWindowInsetBottom());
+            if (Build.VERSION.SDK_INT >= 30) {
+                android.graphics.Insets safe = insets.getInsets(WindowInsets.Type.systemBars()
+                        | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+                v.setPadding(pad + safe.left, pad + safe.top, pad + safe.right, pad + safe.bottom);
+            } else {
+                v.setPadding(pad + insets.getSystemWindowInsetLeft(), pad + insets.getSystemWindowInsetTop(),
+                        pad + insets.getSystemWindowInsetRight(), pad + insets.getSystemWindowInsetBottom());
+            }
             return insets;
         });
 
-        // --- Header (compact logo / title) ---
-        TextView title = new TextView(this);
-        title.setText("DontBuyMic");
-        title.setTextSize(24);
-        title.setTypeface(null, Typeface.BOLD);
-        title.setTextColor(Color.rgb(21, 32, 43));
-        title.setPadding(0, (int)(4 * density), 0, 0);
-        layout.addView(title);
+        TextView brand = label(layout, "DontBuyMic", 26);
+        brand.setTextColor(MicControlButton.INK);
+        brand.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        brand.setPadding(0, 0, 0, 0);
+        TextView subtitle = label(layout, "폰을 PC 마이크로", 14);
+        subtitle.setTextColor(MicControlButton.MUTED);
+        subtitle.setPadding(0, dp(4), 0, dp(6));
 
-        Button setup = button(layout, "Windows용 PC 프로그램 받기", v -> showPcDownload());
-        ghostButton(setup);
-        setup.setAllCaps(false);
-
-        // --- Introduction: visible only while disconnected ---
-        introSection = new LinearLayout(this);
-        introSection.setOrientation(LinearLayout.VERTICAL);
-        layout.addView(introSection);
-        label(introSection, "주소 입력 없이 간편하게 연결하세요.", 15);
-
-        // --- Connection card: real PC name + address, no fabricated state ---
-        connectionCard = card(layout);
-        pcNameLabel = new TextView(this);
-        pcNameLabel.setTextSize(19);
-        pcNameLabel.setTextColor(Color.rgb(21, 128, 61));
-        pcNameLabel.setTypeface(null, Typeface.BOLD);
-        connectionCard.addView(pcNameLabel);
-        pcAddressLabel = new TextView(this);
-        pcAddressLabel.setTextSize(14);
-        pcAddressLabel.setTextColor(Color.rgb(90, 100, 114));
-        pcAddressLabel.setPadding(0, (int)(4 * density), 0, 0);
-        connectionCard.addView(pcAddressLabel);
-        connectionCard.setVisibility(View.GONE);
-
-        // --- Primary status + start/stop + mute, centered in a card ---
         LinearLayout primaryCard = card(layout);
         primaryCard.setGravity(Gravity.CENTER_HORIZONTAL);
-        status = new TextView(this);
-        status.setText(MicService.status);
-        status.setTextSize(16);
-        status.setTextColor(Color.rgb(90, 100, 114));
-        status.setGravity(Gravity.CENTER);
-        status.setPadding(0, 0, 0, (int)(16 * density));
-        primaryCard.addView(status);
+        TextView cardTitle = label(primaryCard, "PC 연결", 18);
+        cardTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        cardTitle.setTextColor(MicControlButton.INK);
+        cardTitle.setPadding(0, 0, 0, 0);
 
-        primaryButton = new Button(this);
-        primaryButton.setText("연결 시작");
+        primaryButton = new MicControlButton(this);
+        primaryButton.setPresentation("연결 시작", false);
         primaryButton.setOnClickListener(v -> {
             if (MicService.running) {
                 manualDisconnect = true;
@@ -161,40 +137,65 @@ public class MainActivity extends Activity {
                 discover(tetheringMonitor == null || !tetheringMonitor.isTetheringActive(), true);
             }
         });
-        roundButton(primaryButton, Color.rgb(37, 99, 235));
-        LinearLayout.LayoutParams primaryLp = new LinearLayout.LayoutParams(-1, -2);
-        primaryLp.bottomMargin = (int)(10 * density);
+        LinearLayout.LayoutParams primaryLp = new LinearLayout.LayoutParams(dp(144), dp(144));
+        primaryLp.topMargin = dp(14);
+        primaryLp.bottomMargin = dp(12);
         primaryCard.addView(primaryButton, primaryLp);
+
+        status = label(primaryCard, MicService.status, 14);
+        status.setGravity(Gravity.CENTER);
+        status.setTextColor(MicControlButton.MUTED);
+        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        status.setPadding(dp(2), 0, dp(2), 0);
+
+        connectionCard = new LinearLayout(this);
+        connectionCard.setOrientation(LinearLayout.VERTICAL);
+        connectionCard.setGravity(Gravity.CENTER_HORIZONTAL);
+        LinearLayout.LayoutParams connectionLp = new LinearLayout.LayoutParams(-1, -2);
+        connectionLp.topMargin = dp(8);
+        primaryCard.addView(connectionCard, connectionLp);
+        pcNameLabel = label(connectionCard, "", 15);
+        pcNameLabel.setGravity(Gravity.CENTER);
+        pcNameLabel.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        pcNameLabel.setPadding(0, 0, 0, 0);
+        pcAddressLabel = label(connectionCard, "", 12);
+        pcAddressLabel.setGravity(Gravity.CENTER);
+        pcAddressLabel.setTextColor(MicControlButton.MUTED);
+        pcAddressLabel.setPadding(0, 0, 0, 0);
+        connectionCard.setVisibility(View.GONE);
 
         mute = new Button(this);
         mute.setText("음소거");
         mute.setOnClickListener(v -> MicService.muted = !MicService.muted);
-        roundButton(mute, Color.rgb(100, 116, 139));
-        primaryCard.addView(mute, new LinearLayout.LayoutParams(-1, -2));
+        ghostButton(mute);
+        mute.setVisibility(View.GONE);
+        LinearLayout.LayoutParams muteLp = new LinearLayout.LayoutParams(-2, -2);
+        muteLp.topMargin = dp(6);
+        primaryCard.addView(mute, muteLp);
 
-        // Primary connection methods remain accessible without advanced settings.
-        LinearLayout discoverCard = card(layout);
-        label(discoverCard, "Wi-Fi · 기본 무선 연결", 16);
-        label(discoverCard, "PC와 같은 공유기에 연결하세요.", 13);
-        roundButton(button(discoverCard, "Wi-Fi PC 찾기", v -> discover()), Color.rgb(37, 99, 235));
-        LinearLayout tetherCard = card(layout);
-        label(tetherCard, "USB 테더링 · 권장 유선 연결", 16);
-        label(tetherCard, "폰 설정에서 USB 테더링을 켜세요. USB 디버깅은 필요하지 않습니다.", 13);
-        roundButton(button(tetherCard, "테더링 PC 찾기", v -> discoverTethering()), Color.rgb(37, 99, 235));
+        speakerMode = button(layout, "블루투스 확성기", v -> openMegaphone());
+        ghostButton(speakerMode);
+        ((LinearLayout.LayoutParams)speakerMode.getLayoutParams()).topMargin = dp(10);
 
-        // --- Collapsible advanced settings ---
-        advancedToggle = new Button(this);
-        advancedToggle.setText("고급 설정 보기");
-        advancedToggle.setOnClickListener(v -> toggleAdvanced());
+        advancedToggle = button(layout, "연결 옵션 보기", v -> toggleAdvanced());
         ghostButton(advancedToggle);
-        LinearLayout.LayoutParams advancedLp = new LinearLayout.LayoutParams(-1, -2);
-        advancedLp.topMargin = (int)(12 * density);
-        layout.addView(advancedToggle, advancedLp);
+        advancedToggle.setBackgroundColor(android.graphics.Color.TRANSPARENT);
+        ((LinearLayout.LayoutParams)advancedToggle.getLayoutParams()).topMargin = dp(4);
 
         advancedSection = new LinearLayout(this);
         advancedSection.setOrientation(LinearLayout.VERTICAL);
         advancedSection.setVisibility(View.GONE);
         layout.addView(advancedSection);
+
+        LinearLayout findCard = card(advancedSection);
+        TextView findTitle = label(findCard, "PC 찾기", 16);
+        findTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        label(findCard, "Wi-Fi는 PC와 같은 네트워크에 연결하세요. 유선은 폰 설정에서 USB 테더링을 켜세요.", 13);
+        ghostButton(button(findCard, "Wi-Fi로 PC 찾기", v -> discover()));
+        ghostButton(button(findCard, "USB 테더링으로 PC 찾기", v -> discoverTethering()));
+        Button setup = button(advancedSection, "Windows용 PC 프로그램 받기", v -> showPcDownload());
+        ghostButton(setup);
+        ((LinearLayout.LayoutParams)setup.getLayoutParams()).topMargin = dp(9);
 
         // Manual connection details grouped in a card.
         LinearLayout manualCard = card(advancedSection);
@@ -220,7 +221,7 @@ public class MainActivity extends Activity {
         code.setText(prefs().getString("code", ""));
         manualSection.addView(code);
 
-        button(manualSection, "수동 연결 시작", v -> begin());
+        ghostButton(button(manualSection, "수동으로 연결", v -> begin()));
 
         LinearLayout adbCard = card(advancedSection);
         label(adbCard, "ADB 연결 · 대체 연결 방식", 16);
@@ -288,10 +289,10 @@ public class MainActivity extends Activity {
     private void toggleAdvanced() {
         if (advancedSection.getVisibility() == View.GONE) {
             advancedSection.setVisibility(View.VISIBLE);
-            advancedToggle.setText("고급 설정 숨기기");
+            advancedToggle.setText("연결 옵션 접기");
         } else {
             advancedSection.setVisibility(View.GONE);
-            advancedToggle.setText("고급 설정 보기");
+            advancedToggle.setText("연결 옵션 보기");
         }
     }
 
@@ -317,11 +318,30 @@ public class MainActivity extends Activity {
         connectSelected("127.0.0.1", code.getText().toString());
     }
 
+    private boolean megaphoneBusy() {
+        return MegaphoneService.isActive() || MicrophoneSession.heldBy(MicrophoneSession.Mode.MEGAPHONE);
+    }
+
+    private void openMegaphone() {
+        // Leaving the PC screen must not trigger a new automatic PC connection.
+        manualDisconnect = true;
+        discoveryCancelled = true;
+        scanning = false;
+        startActivity(new Intent(this, MegaphoneActivity.class));
+    }
+
+    private boolean blockPcWhileMegaphoneRuns() {
+        if (!megaphoneBusy()) return false;
+        Toast.makeText(this, "블루투스 확성기를 정지한 뒤 PC에 연결해 주세요.", Toast.LENGTH_SHORT).show();
+        return true;
+    }
+
     private void connectSelected(String address, String token) {
         connectSelected(address, token, null, null);
     }
 
     private void connectSelected(String address, String token, String name, String instance) {
+        if (blockPcWhileMegaphoneRuns()) return;
         int id = ++requestId;
         starting = true;
         manualDisconnect = false;
@@ -340,6 +360,7 @@ public class MainActivity extends Activity {
     private void discover(boolean broadcast) { discover(broadcast, false); }
 
     private void discover(boolean broadcast, boolean preferSaved) {
+        if (blockPcWhileMegaphoneRuns()) return;
         if (choosing || starting) return;
         if (scanning || !discoveryRunning.compareAndSet(false, true)) return;
         requestId++;
@@ -363,7 +384,7 @@ public class MainActivity extends Activity {
                 discoveryRunning.set(false);
                 scanning = false;
                 if (isDestroyed() || isFinishing()) return;
-                if (!resumed || discoveryCancelled) return;
+                if (!resumed || discoveryCancelled || megaphoneBusy()) return;
                 String saved = prefs().getString("pcInstance", "");
                 if (preferSaved && !MicService.running) {
                     for (Discovery.FoundPc pc : result) {
@@ -398,13 +419,13 @@ public class MainActivity extends Activity {
     private void discoverTethering() { discover(false); }
 
     private void trySavedPc() {
-        if (manualDisconnect || MicService.rejected || starting || scanning || choosing || MicService.running) return;
+        if (manualDisconnect || MicService.rejected || starting || scanning || choosing || MicService.running || megaphoneBusy()) return;
         if (prefs().getString("host", "").isEmpty()) return;
         discover(true, true);
     }
 
     private void onTetheringActivated() {
-        if (!resumed || isDestroyed() || isFinishing() || manualDisconnect || MicService.rejected) return;
+        if (!resumed || isDestroyed() || isFinishing() || manualDisconnect || MicService.rejected || megaphoneBusy()) return;
         if (!starting && !scanning && !choosing && !MicService.running) discover(false, true);
     }
 
@@ -444,33 +465,30 @@ public class MainActivity extends Activity {
         return card;
     }
 
-    /** Gives a button a solid, rounded background and a white label. */
-    private void roundButton(Button view, int color) {
-        float density = getResources().getDisplayMetrics().density;
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(color);
-        bg.setCornerRadius((int)(14 * density));
-        view.setBackground(bg);
-        view.setTextColor(Color.WHITE);
-        int pp = (int)(14 * density);
-        view.setPadding((int)(20 * density), pp, (int)(20 * density), pp);
+    private int dp(float n) {
+        return Math.round(n * getResources().getDisplayMetrics().density);
     }
 
-    /** Secondary button: same rounded silhouette as roundButton, neutral fill. */
+    /** Compact secondary touch target, with an accessible minimum hit area. */
     private void ghostButton(Button view) {
-        float density = getResources().getDisplayMetrics().density;
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(Color.rgb(228, 231, 236));
-        bg.setCornerRadius((int)(14 * density));
-        view.setBackground(bg);
-        view.setTextColor(Color.rgb(55, 65, 81));
-        int pp = (int)(14 * density);
-        view.setPadding((int)(20 * density), pp, (int)(20 * density), pp);
+        bg.setColor(Color.WHITE);
+        bg.setStroke(dp(1), 0xffd5dfef);
+        bg.setCornerRadius(dp(14));
+        view.setBackground(new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(0x20245ee8), bg, null));
+        view.setMinHeight(dp(48));
+        view.setMinimumHeight(dp(48));
+        view.setPadding(dp(13), dp(8), dp(13), dp(8));
+        view.setAllCaps(false);
+        view.setTextSize(14);
+        view.setTextColor(MicControlButton.INK);
     }
 
     private void begin() { begin(null, null); }
 
     private void begin(String name, String instance) {
+        if (blockPcWhileMegaphoneRuns()) return;
         String address = host.getText().toString().trim();
         String token = code.getText().toString().trim();
         if (!android.util.Patterns.IP_ADDRESS.matcher(address).matches() || address.contains(":")) {
